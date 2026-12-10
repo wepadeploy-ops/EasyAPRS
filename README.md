@@ -9,6 +9,10 @@ An Android APRS client. It connects to your radio in one of three ways:
 - **KISS over TCP/IP**: Direwolf (KISS port 8001 by default), a network TNC, or a radio that offers
   KISS over Wi-Fi.
 
+| Activity | Contacts | Groups | Settings |
+|---|---|---|---|
+| <img src="docs/screenshots/activity.png" width="200" alt="Activity tab: radio status, map of heard stations and the station list"> | <img src="docs/screenshots/contacts.png" width="200" alt="Contacts: saved callsigns and APRS service shortcuts"> | <img src="docs/screenshots/groups.png" width="200" alt="Groups: ANSRVR group with Post and Leave buttons"> | <img src="docs/screenshots/settings.png" width="200" alt="Settings: collapsible sections with the radio interface open"> |
+
 ```
 Android phone ── USB-C OTG ── CM108 interface ──┬─ speaker out → radio mic in   (TX audio)
                                                 ├─ mic in      ← radio spkr out (RX audio)
