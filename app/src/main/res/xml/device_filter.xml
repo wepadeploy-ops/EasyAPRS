@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- C-Media CM108/CM108AH/CM119 family (VID 0x0D8C): DMK URI, Digirig Lite, homebrew interfaces -->
+    <usb-device vendor-id="3468" />
+    <!-- AIOC "All-In-One-Cable" (0x1209:0x7388), which emulates the CM108 PTT interface -->
+    <usb-device vendor-id="4617" product-id="29576" />
+</resources>

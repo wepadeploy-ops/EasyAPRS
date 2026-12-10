@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyAPRS</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    --bg: #0f1415; --panel: #172022; --panel2: #1e2a2c; --line: #2b3a3d;
+    --text: #e3eceb; --muted: #93a6a4; --accent: #00d8cc; --accent-dim: #0b4d49;
+    --rx: #2fbf5a; --tx: #d32f2f; --warn: #e0a030; --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; cursor: pointer; border-radius: 18px; padding: 6px 14px;
+    border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+  button.primary { background: var(--accent); color: #002b28; border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  input, textarea { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+
+  /* sign-in */
+  #login { display: flex; align-items: center; justify-content: center; height: 100%; }
+  #login form { background: var(--panel); padding: 28px; border-radius: 14px; width: min(360px, 92vw);
+    display: flex; flex-direction: column; gap: 12px; }
+  #login h1 { margin: 0; font-size: 22px; }
+  #loginError { color: var(--err); min-height: 1.2em; }
+
+  /* app shell */
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel);
+    border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header .title { font-weight: 700; font-size: 18px; }
+  header .status { flex: 1; min-width: 160px; }
+  .lamp { display: inline-block; min-width: 34px; text-align: center; font-weight: 700; font-size: 12px;
+    border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; color: var(--muted); }
+  .lamp.on.rx { background: var(--rx); color: #fff; border-color: var(--rx); }
+  .lamp.on.tx { background: var(--tx); color: #fff; border-color: var(--tx); }
+  nav { display: flex; border-bottom: 1px solid var(--line); background: var(--panel); }
+  nav button { border: none; border-radius: 0; padding: 12px 20px; color: var(--muted);
+    border-bottom: 3px solid transparent; }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .badge { background: #f2b8b5; color: #601410; border-radius: 10px; padding: 0 7px; font-size: 12px;
+    margin-left: 6px; font-weight: 700; }
+  main { flex: 1; min-height: 0; }
+  .view { height: 100%; display: flex; min-height: 0; }
+
+  /* activity */
+  #activity { flex-direction: row; }
+  #map { flex: 1.3; min-width: 0; background: #1b2426; }
+  #mapFallback { flex: 1.3; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+  .side { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+  .subtabs { display: flex; border-bottom: 1px solid var(--line); }
+  .subtabs button { flex: 1; border: none; border-radius: 0; padding: 10px; color: var(--muted);
+    border-bottom: 3px solid transparent; }
+  .subtabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .list { flex: 1; overflow-y: auto; min-height: 0; }
+  .row { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; }
+  .row.click { cursor: pointer; }
+  .row.click:hover { background: var(--panel2); }
+  .row .sym { font-size: 22px; width: 30px; text-align: center; }
+  .row .sym.nopos { filter: grayscale(1); opacity: .6; }
+  .row .main { flex: 1; min-width: 0; }
+  .row .call { font-weight: 700; word-break: break-all; }
+  .row .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .actions { display: flex; gap: 6px; }
+  .row .actions button { padding: 3px 10px; font-size: 13px; }
+  .pkt { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; padding: 5px 12px;
+    border-bottom: 1px solid var(--line); word-break: break-all; }
+  .pkt .d { font-weight: 700; margin-right: 6px; }
+  .pkt .d.RX { color: var(--rx); } .pkt .d.TX { color: var(--tx); }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+
+  /* messages */
+  #messages { flex-direction: row; }
+  #convPane { width: 340px; max-width: 45%; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  #newConv { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+  #newConv input { flex: 1; min-width: 0; text-transform: uppercase; }
+  .conv.active { background: var(--panel2); box-shadow: inset 3px 0 var(--accent); }
+  .groups { border-top: 1px solid var(--line); padding: 10px 12px; max-height: 40%; overflow-y: auto; }
+  .groups h3 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+  .group { display: flex; align-items: center; gap: 6px; padding: 5px 0; flex-wrap: wrap; }
+  .group .gname { flex: 1; min-width: 100px; }
+  .group button { padding: 2px 10px; font-size: 13px; }
+  #chatPane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #chatHeader { padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #chatHeader .t { font-weight: 700; font-size: 17px; }
+  #chat { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .bubble { max-width: min(520px, 80%); padding: 8px 12px; border-radius: 12px; background: var(--panel2);
+    align-self: flex-start; word-wrap: break-word; }
+  .bubble.out { align-self: flex-end; background: var(--accent-dim); }
+  .bubble .meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .bubble .meta.bad { color: var(--err); cursor: pointer; }
+  #hint { margin: 0 12px; padding: 8px 12px; border-radius: 8px; background: #2c3d3f; font-size: 13px; }
+  #quick { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px 0; }
+  #quick button { padding: 3px 10px; font-size: 13px; border-color: var(--line); color: var(--text); }
+  #compose { display: flex; gap: 8px; padding: 10px 12px; align-items: flex-end; }
+  #compose textarea { flex: 1; resize: none; height: 42px; }
+  #count { font-size: 11.5px; color: var(--muted); padding: 0 14px 8px; }
+
+  /* bulletins */
+  #bulletins { flex-direction: column; }
+  .bln-wrap { display: flex; flex-direction: column; height: 100%; max-width: 900px; width: 100%; margin: 0 auto; }
+  #blnForm { display: flex; gap: 8px; padding: 12px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  #blnForm select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px; }
+  #blnText { flex: 1; min-width: 200px; }
+  #blnHint { padding: 6px 14px; }
+  .bln .head { display: flex; gap: 8px; align-items: baseline; }
+  .bln .head .t { margin-left: auto; }
+  .bln .tag { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; color: var(--accent); }
+
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #34494b;
+    padding: 10px 16px; border-radius: 8px; box-shadow: 0 4px 14px #0008; z-index: 2000; }
+  #toast.err { background: #6b2323; }
+
+  .leaflet-container { background: #1b2426; }
+  .mk { font-size: 20px; text-align: center; line-height: 26px; }
+  .mk span { display: block; font: 700 11px system-ui, sans-serif; color: #111; background: #fffd;
+    border-radius: 4px; padding: 0 3px; white-space: nowrap; transform: translateX(-25%); width: max-content; }
+
+  @media (max-width: 760px) {
+    #activity { flex-direction: column; }
+    #map, #mapFallback { flex: none; height: 42vh; }
+    .side { border-left: none; }
+    #messages { flex-direction: column; }
+    #convPane { width: 100%; max-width: none; max-height: 38vh; border-right: none; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <form id="loginForm">
+    <h1>EasyAPRS</h1>
+    <div class="muted">Enter the access code shown in the app under Settings → Web page.</div>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Access code" maxlength="16" autofocus>
+    <div id="loginError"></div>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <span class="title" id="myCall">EasyAPRS</span>
+    <span class="status"><span id="radioStatus"></span><br><span class="muted small" id="radioDetail"></span></span>
+    <span class="lamp rx" id="lampRx">RX</span>
+    <span class="lamp tx" id="lampTx">TX</span>
+    <button id="btnBeacon">Beacon now</button>
+    <button id="btnStop">Stop radio</button>
+    <button id="btnLogout" title="Sign out of this browser">Sign out</button>
+  </header>
+  <nav>
+    <button data-view="activity" class="active">Activity</button>
+    <button data-view="messages">Messages<span id="unread" class="badge hidden"></span></button>
+    <button data-view="bulletins">Bulletins <span id="blnCount" class="muted small"></span></button>
+  </nav>
+  <main>
+    <section id="activity" class="view">
+      <div id="map"></div>
+      <div id="mapFallback" class="hidden muted">The map needs internet access in this browser (it loads OpenStreetMap). Stations are listed on the right.</div>
+      <div class="side">
+        <div class="subtabs">
+          <button data-sub="stations" class="active">Stations <span id="stCount"></span></button>
+          <button data-sub="packets">Packets <span id="pkCount"></span></button>
+        </div>
+        <div id="stations" class="list"></div>
+        <div id="packets" class="list hidden"></div>
+      </div>
+    </section>
+
+    <section id="messages" class="view hidden">
+      <div id="convPane">
+        <form id="newConv">
+          <input id="newCall" placeholder="Callsign (e.g. N0CALL-9)" maxlength="9" list="contactList">
+          <datalist id="contactList"></datalist>
+          <button type="submit">Open</button>
+        </form>
+        <div id="convs" class="list"></div>
+        <div class="groups">
+          <h3>Groups (via ANSRVR)</h3>
+          <div id="groups"></div>
+        </div>
+      </div>
+      <div id="chatPane">
+        <div id="chatHeader"><span class="t" id="chatTitle">Select a conversation</span><br><span class="muted small" id="chatSub"></span></div>
+        <div id="chat"></div>
+        <div id="hint" class="hidden"></div>
+        <div id="quick"></div>
+        <form id="compose">
+          <textarea id="msg" maxlength="67" placeholder="Message" disabled></textarea>
+          <button class="primary" type="submit" id="btnSend" disabled>Send</button>
+        </form>
+        <div id="count"></div>
+      </div>
+    </section>
+
+    <section id="bulletins" class="view hidden">
+      <div class="bln-wrap">
+        <form id="blnForm">
+          <label class="small muted" for="blnLine">Line</label>
+          <select id="blnLine">
+            <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
+            <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+          </select>
+          <input id="blnText" maxlength="67" placeholder="Bulletin text (sent to everyone as BLN)">
+          <button class="primary" type="submit" id="btnBln">Send bulletin</button>
+        </form>
+        <div class="small muted" id="blnHint"></div>
+        <div id="blnList" class="list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MAX_MSG = 67;
+let state = null, lastJson = "", view = "activity", sub = "stations", peer = null;
+let map = null, markers = new Map(), meMarker = null, fitted = false, pollTimer = null;
+
+// ---- helpers ----------------------------------------------------------------------------------
+function el(tag, props, ...children) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) e.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false)
+    e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+function ago(ms) {
+  const s = Math.max(0, Math.round((state.now - ms) / 1000));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+function clock(ms) {
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t;
+}
+function km(d) { return d == null ? "" : (d < 10 ? d.toFixed(1) : Math.round(d)) + " km"; }
+function contactFor(call) {
+  if (!state) return null;
+  const exact = state.contacts.find(c => c.call === call);
+  if (exact) return exact;
+  const base = call.split("-")[0];
+  return state.contacts.find(c => !c.service && c.call.split("-")[0] === base) || null;
+}
+function label(call) { const c = contactFor(call); return c && c.name ? `${c.name} (${call})` : call; }
+function toast(text, err) {
+  const t = $("toast"); t.textContent = text; t.className = err ? "err" : "";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.className = "hidden", 3500);
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-EasyAPRS": "1" }, body: JSON.stringify(body),
+  };
+  // Give up after 10 s so a lost connection shows an error instead of a page that seems frozen.
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+  let r;
+  try { r = await fetch(path, { credentials: "same-origin", cache: "no-store", signal: ctl.signal, ...opts }); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "The phone did not answer. Is the app still running?" : "Can't reach the phone."); }
+  finally { clearTimeout(timer); }
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("Signed out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("Error " + r.status));
+  return data;
+}
+async function act(path, body, okText) {
+  try { await api(path, body); if (okText) toast(okText); poll(); }
+  catch (e) { if (e.message !== "Signed out") toast(e.message, true); }
+}
+
+// ---- sign-in ----------------------------------------------------------------------------------
+function showLogin() {
+  clearInterval(pollTimer); pollTimer = null;
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden"); $("code").focus();
+}
+$("loginForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = ev.submitter || ev.target.querySelector("button");
+  $("loginError").textContent = "";
+  btn.disabled = true; btn.textContent = "Signing in…";
+  try {
+    await api("/api/login", { code: $("code").value.replace(/\s/g, "") });
+    $("code").value = "";
+    start();
+  } catch (e) { $("loginError").textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = "Sign in"; }
+});
+$("btnLogout").onclick = async () => { try { await api("/api/logout", {}); } catch (e) {} showLogin(); };
+
+// ---- polling ----------------------------------------------------------------------------------
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { credentials: "same-origin", cache: "no-store" });
+    if (r.status === 401) { showLogin(); return; }
+    const text = await r.text();
+    if (text === lastJson) return;
+    lastJson = text; state = JSON.parse(text);
+    render();
+  } catch (e) { $("radioDetail").textContent = "Lost contact with the phone…"; }
+}
+function start() {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  lastJson = ""; poll();
+  if (!pollTimer) pollTimer = setInterval(poll, 2000);
+  setTimeout(() => map && map.invalidateSize(), 50);
+}
+
+// ---- rendering --------------------------------------------------------------------------------
+function render() {
+  renderHeader();
+  renderStations(); renderPackets(); renderMap();
+  renderConversations(); renderGroups(); renderChat();
+  renderBulletins();
+}
+
+function renderBulletins() {
+  const list = state.bulletins || [];
+  $("blnCount").textContent = list.length ? `(${list.length})` : "";
+  const can = state.me.canTransmit && state.radio.running;
+  $("btnBln").disabled = !can; $("blnText").disabled = !can;
+  $("blnHint").textContent = !state.me.canTransmit ? "Set your callsign in the app to send bulletins."
+    : !state.radio.running ? "Start the radio in the app to send bulletins."
+    : "Bulletins go to every station; a newer one on the same line replaces the old one.";
+  const key = JSON.stringify(list);
+  if (key === renderBulletins.key) return; renderBulletins.key = key;
+  const box = $("blnList"); box.replaceChildren();
+  if (!list.length) { box.append(el("div", { class: "empty" }, "Bulletins (BLN0-BLN9) and announcements heard on the air will appear here.")); return; }
+  for (const b of list) {
+    const isLine = /^[0-9]$/.test(b.line);
+    box.append(el("div", { class: "row bln" },
+      el("div", { class: "main" },
+        el("div", { class: "head" },
+          el("span", { class: "call" }, label(b.from)),
+          el("span", { class: "tag" }, (isLine ? "BLN" : "Announcement ") + b.line + (b.out ? " · sent" : "")),
+          el("span", { class: "t small muted" }, clock(b.time))),
+        el("div", null, b.text))));
+  }
+}
+$("blnText").addEventListener("input", () => { $("blnText").value = $("blnText").value.replace(/[|~{]/g, ""); });
+$("blnForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("blnText").value.trim(), line = $("blnLine").value;
+  if (!text) return;
+  if (!confirm(`Transmit bulletin BLN${line} to everyone?\n\n${text}`)) return;
+  try { await api("/api/bulletin", { line, text }); $("blnText").value = ""; toast("Bulletin sent"); poll(); }
+  catch (e) { if (e.message !== "Signed out") toast(e.message, true); }
+});
+
+function renderHeader() {
+  const r = state.radio, me = state.me;
+  $("myCall").textContent = me.call || "EasyAPRS";
+  $("radioStatus").textContent = r.running ? "On air" : "Radio off";
+  $("radioDetail").textContent = [r.device, r.message, r.lastBeacon ? "last beacon " + ago(r.lastBeacon) : null]
+    .filter(Boolean).join(" · ") || (me.canTransmit ? "" : "Set your callsign in the app to transmit");
+  $("lampRx").classList.toggle("on", r.running && r.receiving);
+  $("lampTx").classList.toggle("on", r.transmitting);
+  $("btnBeacon").disabled = !r.running || !me.canTransmit;
+  $("btnStop").disabled = !r.running;
+  $("btnStop").title = r.running ? "" : "Start the radio from the app on the phone";
+  const unread = state.messages.filter(m => !m.out && !m.read).length;
+  $("unread").textContent = unread; $("unread").classList.toggle("hidden", unread === 0);
+  document.title = (unread ? `(${unread}) ` : "") + "EasyAPRS";
+}
+
+function renderStations() {
+  const box = $("stations"); box.replaceChildren();
+  $("stCount").textContent = `(${state.stations.length})`;
+  if (!state.stations.length) { box.append(el("div", { class: "empty" }, "No stations heard yet.")); return; }
+  for (const s of state.stations) {
+    const name = s.label ? `${s.label} · ${s.name}` : s.name;
+    const info = [km(s.distanceKm), ago(s.lastHeard)].filter(Boolean).join(" · ");
+    box.append(el("div", { class: "row click", onclick: () => focusStation(s) },
+      el("div", { class: "sym" + (s.position ? "" : " nopos") }, s.symbol),
+      el("div", { class: "main" },
+        el("div", { class: "call" }, (s.contact ? "★ " : "") + name),
+        el("div", { class: "muted small" }, info),
+        s.comment || s.status ? el("div", { class: "small ell" }, s.comment || s.status) : null),
+      el("div", { class: "actions" },
+        el("button", { title: "Message", onclick: (e) => { e.stopPropagation(); openConversation(s.name); } }, "✉"))));
+  }
+}
+
+function renderPackets() {
+  const box = $("packets"); box.replaceChildren();
+  $("pkCount").textContent = `(${state.packets.length})`;
+  if (!state.packets.length) { box.append(el("div", { class: "empty" }, "No packets yet.")); return; }
+  for (const p of state.packets)
+    box.append(el("div", { class: "pkt" }, el("span", { class: "d " + p.dir }, p.dir),
+      el("span", { class: "muted" }, clock(p.time) + " "), p.text));
+}
+
+function markerIcon(symbol, text) {
+  const div = el("div", { class: "mk" }, symbol, el("span", null, text));
+  return L.divIcon({ html: div.outerHTML, className: "", iconSize: [26, 26], iconAnchor: [13, 13] });
+}
+function renderMap() {
+  if (!map) return;
+  const seen = new Set();
+  for (const s of state.stations) {
+    if (!s.position) continue;
+    seen.add(s.name);
+    const ll = [s.position.lat, s.position.lon];
+    const text = s.label || s.name;
+    let m = markers.get(s.name);
+    if (!m) {
+      m = L.marker(ll, { icon: markerIcon(s.symbol, text) }).addTo(map);
+      m.on("click", () => focusStation(state.stations.find(x => x.name === s.name)));
+      markers.set(s.name, m);
+    } else {
+      m.setLatLng(ll);
+      if (m._key !== s.symbol + text) m.setIcon(markerIcon(s.symbol, text));
+    }
+    m._key = s.symbol + text;
+    const pop = el("div", null, el("b", null, text), el("br"), s.comment || s.status || "", el("br"),
+      el("span", { class: "small" }, [km(s.distanceKm), ago(s.lastHeard)].filter(Boolean).join(" · ")));
+    m.bindPopup(pop);
+  }
+  for (const [name, m] of markers) if (!seen.has(name)) { m.remove(); markers.delete(name); }
+
+  const me = state.me.position;
+  if (me) {
+    const ll = [me.lat, me.lon];
+    if (!meMarker) meMarker = L.marker(ll, { icon: markerIcon("🚶", state.me.call), zIndexOffset: 1000 }).addTo(map);
+    else meMarker.setLatLng(ll);
+  }
+  if (!fitted) {
+    const pts = [...markers.values()].map(m => m.getLatLng());
+    if (me) pts.push(L.latLng(me.lat, me.lon));
+    if (pts.length) { map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 13 }); fitted = true; }
+  }
+}
+function focusStation(s) {
+  if (!s || !s.position || !map) return;
+  map.setView([s.position.lat, s.position.lon], Math.max(map.getZoom(), 12));
+  const m = markers.get(s.name); if (m) m.openPopup();
+}
+
+function conversations() {
+  const by = new Map();
+  for (const m of state.messages) {
+    const c = by.get(m.peer) || { peer: m.peer, last: m, unread: 0 };
+    if (m.time >= c.last.time) c.last = m;
+    if (!m.out && !m.read) c.unread++;
+    by.set(m.peer, c);
+  }
+  return [...by.values()].sort((a, b) => b.last.time - a.last.time);
+}
+function renderConversations() {
+  const box = $("convs"); box.replaceChildren();
+  const list = conversations();
+  if (peer && !list.some(c => c.peer === peer)) list.unshift({ peer, last: null, unread: 0 });
+  if (!list.length) box.append(el("div", { class: "empty" }, "No messages yet. Type a callsign above to start one."));
+  for (const c of list) {
+    box.append(el("div", { class: "row click conv" + (c.peer === peer ? " active" : ""), onclick: () => openConversation(c.peer) },
+      el("div", { class: "main" },
+        el("div", { class: "call" }, label(c.peer)),
+        c.last ? el("div", { class: "small muted ell" }, (c.last.out ? "You: " : "") + c.last.text) : null),
+      el("div", { style: "text-align:right" },
+        c.last ? el("div", { class: "small muted" }, clock(c.last.time)) : null,
+        c.unread ? el("span", { class: "badge" }, c.unread) : null)));
+  }
+  const dl = $("contactList"); dl.replaceChildren();
+  for (const c of state.contacts) dl.append(el("option", { value: c.call }, c.name || c.call));
+}
+
+function renderGroups() {
+  const box = $("groups"); box.replaceChildren();
+  const can = state.me.canTransmit;
+  if (!state.groups.length) box.append(el("div", { class: "small muted" }, "Add groups in the app (Messages → Groups)."));
+  for (const g of state.groups) {
+    box.append(el("div", { class: "group" },
+      el("span", { class: "gname" }, el("b", null, g.name), g.description ? " · " + g.description : "",
+        el("span", { class: "small muted" }, g.joined ? " (joined)" : "")),
+      el("button", { disabled: can ? null : "", onclick: () => postToGroup(g.name) }, "Post"),
+      g.joined
+        ? el("button", { disabled: can ? null : "", onclick: () => groupCmd(g.name, "leave") }, "Leave")
+        : el("button", { disabled: can ? null : "", onclick: () => groupCmd(g.name, "join") }, "Join")));
+  }
+}
+function groupCmd(group, action) {
+  const cmd = (action === "join" ? "J " : "U ") + group;
+  if (confirm(`Send "${cmd}" to ANSRVR over the radio?`)) act("/api/group", { group, action }, "Queued: " + cmd);
+}
+function postToGroup(group) {
+  const max = MAX_MSG - ("CQ " + group + " ").length;
+  const text = prompt(`Post to ${group} (max ${max} characters). Sent as: CQ ${group} …`, "");
+  if (text && text.trim()) act("/api/group", { group, action: "post", text: text.trim().slice(0, max) }, "Queued post to " + group);
+}
+
+const STATUS = { QUEUED: "Queued", ACKED: "Delivered ✓", REJECTED: "Rejected · click to resend", FAILED: "Not delivered · click to resend" };
+let chatKey = "";
+function renderChat() {
+  const has = !!peer;
+  $("msg").disabled = !has || !state.me.canTransmit;
+  $("btnSend").disabled = !has || !state.me.canTransmit;
+  if (!has) { $("chat").replaceChildren(el("div", { class: "empty" }, "Pick a conversation or type a callsign.")); quick(); return; }
+  const c = contactFor(peer);
+  $("chatTitle").textContent = c && c.name ? c.name : peer;
+  $("chatSub").textContent = (c && c.name ? peer + " · " : "") + (state.radio.running ? "" : "Radio is off: messages wait until it is started");
+  $("hint").classList.toggle("hidden", !(c && c.service && c.note));
+  if (c && c.service) $("hint").textContent = `How to use ${c.call}: ${c.note}`;
+
+  const msgs = state.messages.filter(m => m.peer === peer);
+  const key = peer + ":" + msgs.map(m => m.id + m.status + m.attempts).join(",");
+  if (key !== chatKey) {
+    const box = $("chat"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40 || chatKey.split(":")[0] !== peer;
+    chatKey = key; box.replaceChildren();
+    if (!msgs.length) box.append(el("div", { class: "empty" }, "No messages with " + peer + " yet."));
+    for (const m of msgs) {
+      let st = m.out ? (m.status === "SENT" ? `Sent ${m.attempts}×, waiting for ack` : STATUS[m.status] || "") : "";
+      const bad = m.status === "FAILED" || m.status === "REJECTED";
+      box.append(el("div", { class: "bubble" + (m.out ? " out" : "") }, m.text,
+        el("div", { class: "meta" + (bad ? " bad" : ""), onclick: bad ? () => act("/api/resend", { id: m.id }, "Queued again") : null },
+          [clock(m.time), st].filter(Boolean).join(" · "))));
+    }
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+  if (msgs.some(m => !m.out && !m.read)) api("/api/read", { peer }).catch(() => {});
+  quick();
+}
+
+const QUICK = {
+  ANSRVR: [["Join group", "J "], ["Leave group", "U "], ["Help", "HELP"]],
+  WXBOT: [["Help", "HELP"]], REPEAT: [["Help", "HELP"]],
+  MPAD: [["Weather here", "WX"], ["Help", "HELP"]],
+  "WLNK-1": [["List mail", "L"], ["Read #", "R"]], SMSGTE: [["To number", "@"]],
+};
+let quickKey = "";
+function quick() {
+  let items = peer ? (QUICK[peer] || []).slice() : [];
+  if (peer === "ANSRVR") items = state.groups.map(g => ["CQ " + g.name, "CQ " + g.name + " "]).concat(items);
+  const key = peer + JSON.stringify(items) + state.me.canTransmit;
+  if (key === quickKey) return; quickKey = key;
+  const box = $("quick"); box.replaceChildren();
+  if (!state.me.canTransmit) return;
+  for (const [lbl, text] of items)
+    box.append(el("button", { type: "button", onclick: () => { $("msg").value = text; $("msg").focus(); count(); } }, lbl));
+}
+
+function openConversation(call) {
+  peer = call.toUpperCase(); chatKey = ""; quickKey = "";
+  showView("messages"); render(); $("msg").focus();
+}
+$("newConv").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const v = $("newCall").value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$/.test(v)) { toast("Enter a callsign like N0CALL or N0CALL-9", true); return; }
+  $("newCall").value = ""; openConversation(v);
+});
+
+function count() {
+  const n = $("msg").value.length;
+  $("count").textContent = peer ? `${n}/${MAX_MSG}` : "";
+}
+$("msg").addEventListener("input", () => {
+  // Same characters the app removes: APRS messages can't contain | ~ {
+  $("msg").value = $("msg").value.replace(/[|~{\n\r]/g, "").slice(0, MAX_MSG); count();
+});
+$("msg").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("compose").requestSubmit(); } });
+$("compose").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("msg").value.trim();
+  if (!peer || !text) return;
+  try { await api("/api/send", { to: peer, text }); $("msg").value = ""; count(); poll(); }
+  catch (e) { if (e.message !== "Signed out") toast(e.message, true); }
+});
+
+// ---- header actions and navigation ------------------------------------------------------------
+$("btnBeacon").onclick = () => act("/api/beacon", {}, "Beacon queued");
+$("btnStop").onclick = () => { if (confirm("Stop the radio on the phone? It can only be started again from the app.")) act("/api/stop", {}, "Radio stopped"); };
+
+function showView(v) {
+  view = v;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+  $("activity").classList.toggle("hidden", v !== "activity");
+  $("messages").classList.toggle("hidden", v !== "messages");
+  $("bulletins").classList.toggle("hidden", v !== "bulletins");
+  if (v === "activity" && map) setTimeout(() => map.invalidateSize(), 0);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));
+document.querySelectorAll(".subtabs button").forEach(b => b.onclick = () => {
+  sub = b.dataset.sub;
+  document.querySelectorAll(".subtabs button").forEach(x => x.classList.toggle("active", x === b));
+  $("stations").classList.toggle("hidden", sub !== "stations");
+  $("packets").classList.toggle("hidden", sub !== "packets");
+});
+
+// ---- map --------------------------------------------------------------------------------------
+if (window.L) {
+  map = L.map("map", { worldCopyJump: true }).setView([20, 0], 2);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap contributors",
+  }).addTo(map);
+} else {
+  $("map").classList.add("hidden"); $("mapFallback").classList.remove("hidden");
+}
+
+// First load: try the saved session; the server answers 401 if there is none.
+start();
+</script>
+</body>
+</html>

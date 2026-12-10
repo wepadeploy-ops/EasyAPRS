@@ -1,0 +1,40 @@
+package com.easyaprs.kiss
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class KissTest {
+    private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+
+    @Test
+    fun encodeEscapesSpecialBytes() {
+        val out = Kiss.encode(bytes(0x01, 0xC0, 0x02, 0xDB, 0x03))
+        assertArrayEquals(bytes(0xC0, 0x00, 0x01, 0xDB, 0xDC, 0x02, 0xDB, 0xDD, 0x03, 0xC0), out)
+        assertEquals(0x20, Kiss.encode(bytes(0x55), port = 2)[1].toInt())
+    }
+
+    @Test
+    fun decodeRoundTripInAnyChunking() {
+        val frames = listOf(bytes(0x01, 0xC0, 0xDB, 0xFF), ByteArray(300) { it.toByte() })
+        val stream = frames.map { Kiss.encode(it) }.reduce { a, b -> a + b }
+        for (chunk in listOf(1, 3, 7, stream.size)) {
+            val got = mutableListOf<ByteArray>()
+            val dec = Kiss.Decoder { port, f -> assertEquals(0, port); got += f }
+            stream.toList().chunked(chunk).forEach { dec.feed(it.toByteArray()) }
+            assertEquals(2, got.size)
+            frames.indices.forEach { assertArrayEquals(frames[it], got[it]) }
+        }
+    }
+
+    @Test
+    fun skipsNonDataCommandsAndEmptyFrames() {
+        val got = mutableListOf<Pair<Int, ByteArray>>()
+        val dec = Kiss.Decoder { port, f -> got += port to f }
+        // Leading noise, back-to-back FENDs, a TXDELAY command (0x01), then a port-1 data frame.
+        dec.feed(bytes(0x41, 0x42, 0xC0, 0xC0, 0xC0, 0x01, 0x32, 0xC0, 0xC0, 0x10, 0xAA, 0xC0))
+        assertEquals(1, got.size)
+        assertEquals(1, got[0].first)
+        assertArrayEquals(bytes(0xAA), got[0].second)
+    }
+}
