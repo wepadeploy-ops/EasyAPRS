@@ -3,6 +3,7 @@
 .kotlin/
 *.jks
 *.keystore
+/keystore.properties
 /local.properties
 /.idea/
 .DS_Store

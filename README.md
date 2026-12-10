@@ -48,6 +48,12 @@ Under the hood:
   lock, so the radio keeps running with the screen off.
 - **Web** (`web/`, `assets/web/`): a small NanoHTTPD server and a single-page app.
 
+## Download
+
+Test builds are on the [Releases](https://github.com/wepadeploy-ops/EasyAPRS/releases) page. On the
+phone, download the `.apk`, open it, and allow your browser to install unknown apps when Android
+asks. Android 8.0 or newer is required. Transmitting requires an amateur radio licence.
+
 ## Building
 
 Requirements: JDK 17 and Android SDK 35.
