@@ -23,6 +23,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
+import com.easyaprs.BuildConfig
 import com.easyaprs.data.RadioLink
 import com.easyaprs.radio.RadioState
 import com.easyaprs.usb.UsbSerialTnc
@@ -362,9 +363,9 @@ fun SettingsScreen(onStartRadio: () -> Unit, onRestartRadio: () -> Unit = {}) {
         }
 
         // ---- About ----------------------------------------------------------------------------
-        Section("About", "EasyAPRS 0.1.0 · GPL v3", sections) {
+        Section("About", "EasyAPRS ${BuildConfig.VERSION_NAME} · GPL v3", sections) {
         Text(
-            "EasyAPRS 0.1.0\nFree software under the GNU General Public License v3 or later.\n" +
+            "EasyAPRS ${BuildConfig.VERSION_NAME}\nFree software under the GNU General Public License v3 or later.\n" +
                 "Map data © OpenStreetMap contributors.",
             style = MaterialTheme.typography.bodySmall,
         )
