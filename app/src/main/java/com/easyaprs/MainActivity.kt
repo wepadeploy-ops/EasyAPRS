@@ -3,6 +3,7 @@ package com.easyaprs
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
@@ -14,7 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.easyaprs.data.RadioLink
+import com.easyaprs.usb.UsbSerialTnc
 import com.easyaprs.service.Notifier
 import com.easyaprs.service.RadioService
 import com.easyaprs.ui.AppRoot
@@ -88,9 +91,16 @@ class MainActivity : ComponentActivity() {
                 intent.removeExtra(Notifier.EXTRA_START_RADIO)
                 true
             }
-            intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED -> s.autoStartOnUsb || (appOpened && s.autoStartOnOpen)
+            intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED ->
+                (s.autoStartOnUsb && isForRadioLink(intent, s.radioLink)) || (appOpened && s.autoStartOnOpen)
             else -> appOpened && s.autoStartOnOpen
         }
+    }
+
+    /** A serial adapter starts the radio only when it is the radio link, and the sound card only when it isn't. */
+    private fun isForRadioLink(intent: Intent, link: RadioLink): Boolean {
+        val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java) ?: return true
+        return UsbSerialTnc.isSerial(dev) == (link == RadioLink.KISS_USB)
     }
 
     private fun handleUsbIntent(intent: Intent?) {

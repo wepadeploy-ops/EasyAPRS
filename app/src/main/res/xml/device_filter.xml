@@ -4,4 +4,27 @@
     <usb-device vendor-id="3468" />
     <!-- AIOC "All-In-One-Cable" (0x1209:0x7388), which emulates the CM108 PTT interface -->
     <usb-device vendor-id="4617" product-id="29576" />
+    <!-- USB serial ports for KISS TNCs. CDC-ACM: TNCs and radios with their own USB port -->
+    <usb-device class="2" subclass="2" />
+    <!-- FTDI FT232R, FT2232, FT4232, FT232H, FT-X -->
+    <usb-device vendor-id="1027" product-id="24577" />
+    <usb-device vendor-id="1027" product-id="24592" />
+    <usb-device vendor-id="1027" product-id="24593" />
+    <usb-device vendor-id="1027" product-id="24596" />
+    <usb-device vendor-id="1027" product-id="24597" />
+    <!-- Silicon Labs CP2102/CP2104, CP2105, CP2108 -->
+    <usb-device vendor-id="4292" product-id="60000" />
+    <usb-device vendor-id="4292" product-id="60016" />
+    <usb-device vendor-id="4292" product-id="60017" />
+    <!-- WCH CH340, CH341A -->
+    <usb-device vendor-id="6790" product-id="29987" />
+    <usb-device vendor-id="6790" product-id="21795" />
+    <!-- Prolific PL2303 and PL2303G series -->
+    <usb-device vendor-id="1659" product-id="8963" />
+    <usb-device vendor-id="1659" product-id="9123" />
+    <usb-device vendor-id="1659" product-id="9139" />
+    <usb-device vendor-id="1659" product-id="9155" />
+    <usb-device vendor-id="1659" product-id="9171" />
+    <usb-device vendor-id="1659" product-id="9187" />
+    <usb-device vendor-id="1659" product-id="9203" />
 </resources>

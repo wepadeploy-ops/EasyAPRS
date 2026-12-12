@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import com.easyaprs.data.RadioLink
 import com.easyaprs.radio.RadioState
+import com.easyaprs.usb.UsbSerialTnc
+import android.hardware.usb.UsbManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -217,6 +219,7 @@ fun SettingsScreen(onStartRadio: () -> Unit, onRestartRadio: () -> Unit = {}) {
         val links = listOf(
             RadioLink.SOUND_CARD to "USB sound card (CM108)",
             RadioLink.KISS_BLUETOOTH to "Bluetooth KISS TNC",
+            RadioLink.KISS_USB to "USB KISS TNC",
             RadioLink.KISS_TCP to "KISS over TCP/IP",
         )
         Section(
@@ -226,6 +229,7 @@ fun SettingsScreen(onStartRadio: () -> Unit, onRestartRadio: () -> Unit = {}) {
                 when (s.radioLink) {
                     RadioLink.SOUND_CARD -> if (s.pttMode == PttMode.VOX) append(", VOX") else append(", GPIO${s.gpioPin}")
                     RadioLink.KISS_BLUETOOTH -> s.kissBtName.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                    RadioLink.KISS_USB -> append(" · ${s.kissUsbName.ifBlank { "automatic" }}, ${s.kissUsbBaud} baud")
                     RadioLink.KISS_TCP -> s.kissHost.takeIf { it.isNotBlank() }?.let { append(" · $it:${s.kissPort}") }
                 }
             },
@@ -244,6 +248,7 @@ fun SettingsScreen(onStartRadio: () -> Unit, onRestartRadio: () -> Unit = {}) {
         when (s.radioLink) {
             RadioLink.SOUND_CARD -> SoundCardSettings(s, radio, update, onStartRadio)
             RadioLink.KISS_BLUETOOTH -> BluetoothTncSettings(s, radio, update, onRestartRadio)
+            RadioLink.KISS_USB -> UsbTncSettings(s, radio, update, onRestartRadio)
             RadioLink.KISS_TCP -> TcpTncSettings(s, radio, update, onRestartRadio)
         }
         }
@@ -502,6 +507,68 @@ private fun BluetoothTncSettings(
     Hint(
         "For TNCs and radios with a built-in KISS TNC over Bluetooth (Serial Port Profile), such as Mobilinkd or " +
             "BTECH UV-Pro / VR-N76. Turn on KISS mode on the radio. The TNC keys the radio and sets audio levels itself.",
+    )
+}
+
+@Composable
+private fun UsbTncSettings(
+    s: AppSettings,
+    radio: RadioState,
+    update: ((AppSettings) -> AppSettings) -> Unit,
+    onRestartRadio: () -> Unit,
+) {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    // The status changes when a device is plugged in or out while the radio runs: list again then too.
+    val choices = remember(refresh, radio.kissStatus, s.kissUsbId) {
+        val plugged = UsbSerialTnc.ports(context.getSystemService(UsbManager::class.java)).map { it.id to it.name }
+            .distinctBy { it.first }
+        val missing = (s.kissUsbId to "${s.kissUsbName} (not plugged in)")
+            .takeIf { (id, _) -> id.isNotEmpty() && plugged.none { it.first == id } }
+        listOf("" to "Automatic (the only one plugged in)") + plugged + listOfNotNull(missing)
+    }
+    KissStatus(radio)
+    Text("USB serial device", style = MaterialTheme.typography.labelLarge)
+    choices.forEach { (id, name) ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .selectable(
+                    selected = id == s.kissUsbId,
+                    onClick = {
+                        if (id != s.kissUsbId) {
+                            update { it.copy(kissUsbId = id, kissUsbName = if (id.isEmpty()) "" else name) }
+                            onRestartRadio()
+                        }
+                    },
+                    role = Role.RadioButton,
+                )
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = id == s.kissUsbId, onClick = null)
+            Text(name, Modifier.padding(start = 8.dp))
+        }
+    }
+    if (choices.size == 1) Hint("No USB serial device found. Plug in the TNC or radio (with a USB-C OTG adapter if needed).")
+    ChoiceRow("Baud rate", UsbSerialTnc.BAUD_RATES.map { it to it.toString() }, s.kissUsbBaud) { v ->
+        if (v != s.kissUsbBaud) {
+            update { it.copy(kissUsbBaud = v) }
+            onRestartRadio()
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { refresh++ }) { Text("Refresh list") }
+        if (radio.running) OutlinedButton(onClick = onRestartRadio) { Text("Reconnect") }
+    }
+    Hint(
+        "For TNCs and radios with a KISS TNC on USB, or a serial TNC on a USB adapter (CDC-ACM, FTDI, CP210x, CH34x, " +
+            "Prolific). Turn on KISS mode on the TNC or radio first, and set the same baud rate here (devices with " +
+            "their own USB port often ignore it). The TNC keys the radio and sets audio levels itself.",
+    )
+    Hint(
+        "Not for sound-card interfaces such as the Digirig: opening their serial port can key the radio. Use \"USB " +
+            "sound card\" for those.",
     )
 }
 

@@ -13,7 +13,7 @@ enum class PttMode { CM108_GPIO, VOX }
 enum class BeaconMode { SMART, FIXED }
 
 /** How the app reaches the radio: its own modem through a sound card, or an external KISS TNC. */
-enum class RadioLink { SOUND_CARD, KISS_BLUETOOTH, KISS_TCP }
+enum class RadioLink { SOUND_CARD, KISS_BLUETOOTH, KISS_TCP, KISS_USB }
 
 data class AppSettings(
     // Station
@@ -44,6 +44,10 @@ data class AppSettings(
     val kissBtName: String = "",
     val kissHost: String = "",
     val kissPort: Int = 8001,
+    /** The USB serial port to use; empty means the only one plugged in. */
+    val kissUsbId: String = "",
+    val kissUsbName: String = "",
+    val kissUsbBaud: Int = 9600,
     val pttMode: PttMode = PttMode.CM108_GPIO,
     val gpioPin: Int = 3,
     val txDelayMs: Int = 300,
@@ -135,6 +139,9 @@ class SettingsStore(context: Context) {
             kissBtName = prefs.getString("kiss_bt_name", d.kissBtName)!!,
             kissHost = prefs.getString("kiss_host", d.kissHost)!!,
             kissPort = prefs.getInt("kiss_port", d.kissPort),
+            kissUsbId = prefs.getString("kiss_usb_id", d.kissUsbId)!!,
+            kissUsbName = prefs.getString("kiss_usb_name", d.kissUsbName)!!,
+            kissUsbBaud = prefs.getInt("kiss_usb_baud", d.kissUsbBaud),
             pttMode = enumOr(prefs.getString("ptt_mode", null), d.pttMode),
             gpioPin = prefs.getInt("gpio_pin", d.gpioPin),
             txDelayMs = prefs.getInt("tx_delay", d.txDelayMs),
@@ -179,6 +186,9 @@ class SettingsStore(context: Context) {
             .putString("kiss_bt_name", s.kissBtName)
             .putString("kiss_host", s.kissHost)
             .putInt("kiss_port", s.kissPort)
+            .putString("kiss_usb_id", s.kissUsbId)
+            .putString("kiss_usb_name", s.kissUsbName)
+            .putInt("kiss_usb_baud", s.kissUsbBaud)
             .putString("ptt_mode", s.pttMode.name)
             .putInt("gpio_pin", s.gpioPin)
             .putInt("tx_delay", s.txDelayMs)

@@ -11,6 +11,8 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /** An open byte stream to a KISS TNC. */
 interface KissConnection : Closeable {
@@ -83,6 +85,7 @@ class KissTnc(
     @Volatile private var connection: KissConnection? = null
     private var thread: Thread? = null
     private val writeLock = Any()
+    private val retry = Semaphore(0)
 
     val connected: Boolean get() = connection != null
 
@@ -107,6 +110,9 @@ class KissTnc(
         onStatus(false, name)
     }
 
+    /** Ends the pause before the next attempt, e.g. when the device was just plugged in. */
+    fun retryNow() = retry.release()
+
     /** Sends one AX.25 frame (no FCS). False when not connected or the write fails. */
     fun send(frame: ByteArray): Boolean {
         val c = connection ?: return false
@@ -129,6 +135,7 @@ class KissTnc(
     private fun loop() {
         var pauseMs = 2000L
         while (running) {
+            retry.drainPermits()
             onStatus(false, "$name · connecting…")
             try {
                 val c = connector()
@@ -153,12 +160,12 @@ class KissTnc(
                 connection = null
             }
             if (!running) break
-            try {
-                Thread.sleep(pauseMs)
+            val retryRequested = try {
+                retry.tryAcquire(pauseMs, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 break
             }
-            pauseMs = (pauseMs * 2).coerceAtMost(30_000L)
+            pauseMs = if (retryRequested) 2000L else (pauseMs * 2).coerceAtMost(30_000L)
         }
     }
 }

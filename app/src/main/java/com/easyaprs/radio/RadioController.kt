@@ -51,6 +51,7 @@ import com.easyaprs.modem.AfskModulator
 import com.easyaprs.service.Notifier
 import com.easyaprs.service.RadioService
 import com.easyaprs.usb.Cm108Ptt
+import com.easyaprs.usb.UsbSerialTnc
 import com.easyaprs.CrashReporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -186,13 +187,20 @@ class RadioController(
     @Volatile private var activeLink = RadioLink.SOUND_CARD
     @Volatile private var kiss: KissTnc? = null
 
+    /** Device name of the USB serial TNC in use, to recognise it when it is unplugged. */
+    @Volatile private var kissUsbDevice: String? = null
+
+    /** The USB device whose permission was already asked for, so reconnecting doesn't ask again and again. */
+    @Volatile private var kissUsbAsked: String? = null
+
     private val usesSoundCard: Boolean get() = activeLink == RadioLink.SOUND_CARD
 
     private fun startLink() {
         val s = settings
         activeLink = s.radioLink
         if (usesSoundCard) {
-            registerReceivers()
+            registerUsbReceiver()
+            audio.audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
             connectUsb()
             startRx()
             return
@@ -204,6 +212,25 @@ class RadioController(
                     return
                 }
                 "KISS TCP ${s.kissHost}:${s.kissPort}" to { KissConnections.tcp(s.kissHost, s.kissPort) }
+            }
+            RadioLink.KISS_USB -> {
+                kissUsbDevice = null
+                kissUsbAsked = null
+                registerUsbReceiver()
+                "USB TNC" to {
+                    UsbSerialTnc.connect(
+                        usbManager,
+                        s.kissUsbId,
+                        s.kissUsbBaud,
+                        onPermissionNeeded = { dev ->
+                            if (kissUsbAsked != dev.deviceName) {
+                                kissUsbAsked = dev.deviceName
+                                requestUsbPermission(dev)
+                            }
+                        },
+                        onOpened = { dev -> kissUsbDevice = dev.deviceName },
+                    )
+                }
             }
             else -> {
                 if (s.kissBtAddress.isBlank()) {
@@ -235,9 +262,11 @@ class RadioController(
     private fun stopLink() {
         if (usesSoundCard) {
             stopRx()
-            unregisterReceivers()
+            unregisterUsbReceiver()
+            audio.audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
             disconnectPtt(null)
         } else {
+            if (activeLink == RadioLink.KISS_USB) unregisterUsbReceiver()
             kiss?.stop()
             kiss = null
             _state.update { it.copy(kissStatus = null, kissConnected = false) }
@@ -294,12 +323,24 @@ class RadioController(
                 if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                     connectUsb()
                 } else {
-                    notify("USB permission denied: PTT is not available")
+                    notify(
+                        if (usesSoundCard) {
+                            "USB permission denied: PTT is not available"
+                        } else {
+                            "USB permission denied. To be asked again, unplug the TNC and plug it back in."
+                        },
+                    )
                 }
             }
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> mainHandler.postDelayed({ if (running) connectUsb() }, 500)
             UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                 val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                if (dev != null && activeLink == RadioLink.KISS_USB && dev.deviceName == kissUsbDevice) {
+                    // The reader notices the broken link and waits for the device to come back.
+                    kissUsbDevice = null
+                    notify("USB TNC unplugged")
+                    if (settings.autoStopOnUnplug) RadioService.stop(context)
+                }
                 if (dev != null && dev.deviceName == ptt?.device?.deviceName) {
                     disconnectPtt("USB interface unplugged")
                     if (settings.autoStopOnUnplug) RadioService.stop(context)
@@ -313,32 +354,44 @@ class RadioController(
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = audioDevicesChanged()
     }
 
-    private fun registerReceivers() {
+    private fun registerUsbReceiver() {
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         ContextCompat.registerReceiver(context, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        audio.audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
     }
 
-    private fun unregisterReceivers() {
+    private fun unregisterUsbReceiver() {
         try {
             context.unregisterReceiver(usbReceiver)
         } catch (e: IllegalArgumentException) {
             // not registered
         }
-        audio.audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
     }
 
-    /** Looks for the CM108 interface, asks for USB permission if needed, and claims its HID interface. */
+    /**
+     * Uses a USB device that was plugged in or allowed. Sound card: looks for the CM108 interface, asks
+     * for USB permission if needed, and claims its HID interface. USB TNC: reconnects right away.
+     */
     fun connectUsb() {
+        if (!usesSoundCard) {
+            if (activeLink == RadioLink.KISS_USB) kiss?.retryNow()
+            return
+        }
         try {
             connectUsbUnsafe()
         } catch (e: Exception) {
             reportError("USB connect", e)
         }
+    }
+
+    /** The answer arrives as [ACTION_USB_PERMISSION]. */
+    private fun requestUsbPermission(dev: UsbDevice) {
+        val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
+        usbManager.requestPermission(dev, PendingIntent.getBroadcast(context, 0, intent, flags))
     }
 
     private fun connectUsbUnsafe() {
@@ -350,9 +403,7 @@ class RadioController(
         }
         _state.update { it.copy(usbDevice = Cm108Ptt.describe(dev)) }
         if (!usbManager.hasPermission(dev)) {
-            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
-            usbManager.requestPermission(dev, PendingIntent.getBroadcast(context, 0, intent, flags))
+            requestUsbPermission(dev)
             return
         }
         val p = Cm108Ptt(usbManager)

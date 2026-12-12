@@ -250,7 +250,11 @@ private fun RadioStatusCard(radio: RadioState, settings: AppSettings, onStart: (
 
 private fun statusLine(radio: RadioState, settings: AppSettings): String {
     if (settings.radioLink != RadioLink.SOUND_CARD) {
-        return radio.kissStatus ?: if (settings.radioLink == RadioLink.KISS_TCP) "KISS TNC over TCP/IP" else "Bluetooth KISS TNC"
+        return radio.kissStatus ?: when (settings.radioLink) {
+            RadioLink.KISS_TCP -> "KISS TNC over TCP/IP"
+            RadioLink.KISS_USB -> "USB KISS TNC"
+            else -> "Bluetooth KISS TNC"
+        }
     }
     val usb = radio.usbDevice?.let { if (radio.pttReady) "$it · PTT ready" else "$it · no PTT yet" }
         ?: if (settings.pttMode.name == "VOX") "VOX mode" else "No CM108 interface found"

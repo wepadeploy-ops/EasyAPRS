@@ -2,7 +2,11 @@ package com.easyaprs.kiss
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 class KissTest {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
@@ -36,5 +40,20 @@ class KissTest {
         assertEquals(1, got.size)
         assertEquals(1, got[0].first)
         assertArrayEquals(bytes(0xAA), got[0].second)
+    }
+
+    @Test
+    fun retryNowSkipsThePause() {
+        val attempts = Semaphore(0)
+        val tnc = KissTnc("test", { attempts.release(); throw IOException("not there") }, {}, { _, _ -> })
+        tnc.start()
+        try {
+            assertTrue(attempts.tryAcquire(1, TimeUnit.SECONDS))
+            // The first pause is 2 s: a second attempt well before that comes from retryNow().
+            tnc.retryNow()
+            assertTrue(attempts.tryAcquire(1, TimeUnit.SECONDS))
+        } finally {
+            tnc.stop()
+        }
     }
 }

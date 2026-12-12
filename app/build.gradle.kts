@@ -79,6 +79,9 @@ dependencies {
     // Small embedded HTTP server for the web page (BSD 3-clause)
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
+    // USB serial drivers for KISS TNCs: CDC-ACM, FTDI, CP210x, CH34x, Prolific (MIT)
+    implementation("com.github.mik3y:usb-serial-for-android:3.10.0")
+
     testImplementation("junit:junit:4.13.2")
     // Real org.json for unit tests (Android's copy is only a stub there)
     testImplementation("org.json:json:20240303")

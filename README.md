@@ -1,11 +1,13 @@
 # EasyAPRS
 
-An Android APRS client. It connects to your radio in one of three ways:
+An Android APRS client. It connects to your radio in one of four ways:
 
 - **USB sound card (CM108)**: the phone does the 1200-baud AFSK modem itself, and PTT goes through
   the CM108's GPIO pin. No hardware TNC is needed.
 - **Bluetooth KISS TNC**: a Mobilinkd TNC, or a radio with a built-in KISS TNC (for example BTECH
   UV-Pro / VR-N76), over Bluetooth Serial Port Profile.
+- **USB KISS TNC**: a TNC or radio with a KISS TNC on USB, or a serial TNC on a USB adapter (CDC-ACM,
+  FTDI, CP210x, CH34x or Prolific).
 - **KISS over TCP/IP**: Direwolf (KISS port 8001 by default), a network TNC, or a radio that offers
   KISS over Wi-Fi.
 
@@ -42,8 +44,9 @@ Under the hood:
 - **Modem** (`modem/`): Bell 202 AFSK. The demodulator uses windowed correlators, AGC and 7 parallel
   slicers with different mark/space gains (to cope with radio de-emphasis), each with its own DPLL
   and HDLC decoder. The TX side uses NRZI, bit stuffing and CRC-16/X-25.
-- **KISS** (`kiss/`): KISS framing, and a TNC connection over Bluetooth SPP or TCP that reconnects
-  on its own.
+- **KISS** (`kiss/`): KISS framing, and a TNC connection over Bluetooth SPP, USB serial or TCP that
+  reconnects on its own. USB serial uses
+  [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android).
 - **APRS** (`aprs/`): position reports (uncompressed, compressed, Mic-E), objects, items, status,
   messages, acks/rejs, bulletins and third-party packets. Also the encoder and SmartBeaconing.
 - **Radio** (`radio/RadioController.kt`): USB HID PTT, USB audio routing, p-persistent CSMA using
@@ -78,14 +81,18 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"   # or you
    **Test TX** to check that PTT keys the radio, and adjust the TX audio level for about 3.5 kHz
    deviation.
 4. **Bluetooth KISS**: pair the TNC or radio in Android's Bluetooth settings first, then pick it from
-   the list. **KISS over TCP/IP**: enter the host and port. With KISS, the TNC keys the radio and
+   the list. **USB KISS**: turn on KISS mode on the TNC or radio, plug it in, choose its baud rate and
+   accept the USB permission prompt. **KISS over TCP/IP**: enter the host and port. With KISS, the TNC keys the radio and
    sets audio levels itself.
 
 ## Status and known limits
 
 - The sound-card path has been used on a phone with a CM108 interface and a radio. The KISS modes
   are tested with unit tests only so far.
-- USB-serial KISS and Bluetooth LE KISS are not supported yet.
+- Bluetooth LE KISS is not supported yet.
+- USB KISS expects the TNC to be in KISS mode already: the app sends no commands to switch it. Don't
+  use it with sound-card interfaces that have a serial port (such as the Digirig), because opening
+  the port can key the radio.
 - The CM108 HID report layout follows Direwolf's (`[0, data, direction mask, 0]`). If PTT does not
   key, try the other GPIO pins.
 - When USB audio is plugged in, Android sends *all* phone audio to it. With CM108 PTT that is
