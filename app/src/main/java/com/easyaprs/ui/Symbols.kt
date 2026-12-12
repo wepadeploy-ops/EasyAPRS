@@ -118,7 +118,8 @@ object Format {
     fun dateTime(ms: Long): String = dateTime.format(Date(ms))
 
     fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
-        val s = (now - ms) / 1000
+        // Screens refresh "now" only every few seconds, so a new packet can be slightly ahead of it.
+        val s = ((now - ms) / 1000).coerceAtLeast(0)
         return when {
             s < 60 -> "${s}s ago"
             s < 3600 -> "${s / 60}m ago"
