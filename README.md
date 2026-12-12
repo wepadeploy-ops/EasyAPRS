@@ -11,9 +11,15 @@ An Android APRS client. It connects to your radio in one of four ways:
 - **KISS over TCP/IP**: Direwolf (KISS port 8001 by default), a network TNC, or a radio that offers
   KISS over Wi-Fi.
 
-| Activity | Contacts | Groups | Settings |
-|---|---|---|---|
-| <img src="docs/screenshots/activity.png" width="200" alt="Activity tab: radio status, map of heard stations and the station list"> | <img src="docs/screenshots/contacts.png" width="200" alt="Contacts: saved callsigns and APRS service shortcuts"> | <img src="docs/screenshots/groups.png" width="200" alt="Groups: ANSRVR group with Post and Leave buttons"> | <img src="docs/screenshots/settings.png" width="200" alt="Settings: collapsible sections with the radio interface open"> |
+| Activity | Messages | Conversation |
+|---|---|---|
+| <img src="docs/screenshots/activity.png" width="240" alt="Activity tab: radio status, map of heard stations and the station list"> | <img src="docs/screenshots/messages.png" width="240" alt="Messages tab: list of conversations with one unread"> | <img src="docs/screenshots/conversation.png" width="240" alt="A conversation: sent messages marked Delivered, and the replies"> |
+
+| Contacts | Groups | Settings |
+|---|---|---|
+| <img src="docs/screenshots/contacts.png" width="240" alt="Contacts: saved callsigns and APRS service shortcuts"> | <img src="docs/screenshots/groups.png" width="240" alt="Groups: ANSRVR group with Post and Leave buttons"> | <img src="docs/screenshots/settings.png" width="240" alt="Settings: collapsible sections with the radio interface open"> |
+
+Callsigns, positions and messages in the screenshots are made up. Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 ```
 Android phone ── USB-C OTG ── CM108 interface ──┬─ speaker out → radio mic in   (TX audio)
