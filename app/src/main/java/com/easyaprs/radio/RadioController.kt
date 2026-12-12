@@ -782,14 +782,19 @@ class RadioController(
 
     // ---- messages -------------------------------------------------------------------------------
 
-    /** Adds an outgoing message; it is sent (and retried until acked) while the radio is running. */
-    fun sendMessage(peer: String, text: String) {
+    /**
+     * Adds an outgoing message; it is sent (and retried until acked) while the radio is running.
+     * Returns its local id, or null when the text was empty.
+     */
+    fun sendMessage(peer: String, text: String): Long? {
         val clean = AprsEncoder.sanitizeMessage(text).trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return null
+        val id = repo.newId()
         repo.addMessage(
-            ChatMessage(repo.newId(), peer.uppercase(), true, clean, settingsStore.nextMessageId(), System.currentTimeMillis(), MsgStatus.QUEUED),
+            ChatMessage(id, peer.uppercase(), true, clean, settingsStore.nextMessageId(), System.currentTimeMillis(), MsgStatus.QUEUED),
         )
         if (!running) notify("Message queued: it will be sent when the radio is started")
+        return id
     }
 
     fun resendMessage(localId: Long) {

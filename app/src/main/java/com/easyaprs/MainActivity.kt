@@ -39,6 +39,9 @@ class MainActivity : ComponentActivity() {
     /** Conversation to open, set when the app is launched from a message notification. */
     private var openConversation by mutableStateOf<String?>(null)
 
+    /** Set when the app is opened from an emergency request notification. */
+    private var openEms by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,12 +57,18 @@ class MainActivity : ComponentActivity() {
                     onStopRadio = { RadioService.stop(this) },
                     openConversation = openConversation,
                     onOpenConversationHandled = { openConversation = null },
+                    openEms = openEms,
+                    onOpenEmsHandled = { openEms = false },
                 )
             }
         }
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(Notifier.EXTRA_OPEN_EMS, false) == true) {
+            intent.removeExtra(Notifier.EXTRA_OPEN_EMS)
+            openEms = true
+        }
         val peer = intent?.getStringExtra(Notifier.EXTRA_OPEN_CONVERSATION) ?: return
         // Consume it, so recreating the activity (e.g. on rotation) doesn't reopen the conversation.
         intent.removeExtra(Notifier.EXTRA_OPEN_CONVERSATION)

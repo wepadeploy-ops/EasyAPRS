@@ -69,9 +69,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.easyaprs.AppGraph
+import com.easyaprs.Features
 import com.easyaprs.CrashReporter
 import com.easyaprs.data.AppSettings
 import com.easyaprs.data.BeaconMode
+import com.easyaprs.data.EmsState
 import com.easyaprs.data.PttMode
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -362,6 +364,45 @@ fun SettingsScreen(onStartRadio: () -> Unit, onRestartRadio: () -> Unit = {}) {
         }
         }
 
+        // ---- Emergency messages (hidden while Features.EMERGENCY_MESSAGES is false) ----------------
+        if (Features.EMERGENCY_MESSAGES) {
+        val emsRequests by AppGraph.ems.requests.collectAsStateWithLifecycle()
+        val emsWaiting = emsRequests.count { it.state == EmsState.PENDING }
+        Section(
+            "Emergency messages",
+            if (!s.emsEnabled) "Off" else "On" + if (emsWaiting > 0) " · $emsWaiting waiting" else "",
+            sections,
+        ) {
+            SwitchRow("Public page for emergency and welfare messages", s.emsEnabled) { v -> update { it.copy(emsEnabled = v) } }
+            if (s.emsEnabled) {
+                LaunchedEffect(Unit) { AppGraph.web.refreshUrls(s.webPort) }
+                when {
+                    web.error != null -> Text(web.error!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    web.urls.isEmpty() -> Text("Running, but the phone has no Wi-Fi address. Connect to Wi-Fi or turn on the hotspot.", style = MaterialTheme.typography.bodyMedium)
+                    else -> {
+                        Text("Give people this address:", style = MaterialTheme.typography.labelLarge)
+                        web.urls.forEach { url ->
+                            SelectionContainer { Text("$url/ems", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
+                        }
+                    }
+                }
+                if (!s.canTransmit) Text("Set your callsign first: the page can't accept messages without it.", color = MaterialTheme.colorScheme.error)
+                Text(
+                    if (emsWaiting > 0) "$emsWaiting waiting for your approval in Messages → Emergency." else "Requests appear in Messages → Emergency.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Hint(
+                "Anyone on the same Wi-Fi, or on this phone's hotspot, can open the page without a code and write an emergency or " +
+                    "welfare message (English or Spanish) to a cell phone, an email address or a callsign. Nothing is transmitted until " +
+                    "you approve it; it is then sent through the SMS or EMAIL-2 gateway, or directly to the station (the SMS gateway " +
+                    "only delivers to numbers opted in at aprs.wiki). As control " +
+                    "operator you are responsible for this third-party traffic: no business messages. Uses the web page port (${s.webPort}).",
+            )
+        }
+
+        }
+
         // ---- About ----------------------------------------------------------------------------
         Section("About", "EasyAPRS ${BuildConfig.VERSION_NAME} · GPL v3", sections) {
         Text(
@@ -641,8 +682,9 @@ private fun Section(
 }
 
 private val ALL_SECTIONS = listOf(
-    "Station", "Position beacon", "Radio interface", "Automatic start", "Heard stations", "Messaging", "Web page", "About",
-)
+    "Station", "Position beacon", "Radio interface", "Automatic start", "Heard stations", "Messaging", "Web page",
+    "Emergency messages", "About",
+).filter { Features.EMERGENCY_MESSAGES || it != "Emergency messages" }
 
 /** Which settings sections are expanded; remembered across tab switches and app restarts. */
 private class OpenSections(private val prefs: SharedPreferences) {

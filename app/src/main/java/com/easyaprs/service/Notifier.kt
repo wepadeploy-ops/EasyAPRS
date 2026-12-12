@@ -91,6 +91,30 @@ class Notifier(private val context: Context) {
 
     fun cancelStartRadioPrompt() = manager.cancel(START_PROMPT_ID)
 
+    /** A request arrived on the public emergency page and waits for the operator's approval. */
+    fun emsRequest(emergency: Boolean, title: String, text: String, pending: Int) {
+        if (!allowed()) return
+        ensureChannel(CHANNEL_EMS, "Emergency message requests", NotificationManager.IMPORTANCE_HIGH)
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_OPEN_EMS, true)
+        val pendingIntent = PendingIntent.getActivity(context, EMS_ID, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = NotificationCompat.Builder(context, CHANNEL_EMS)
+            .setSmallIcon(R.drawable.ic_stat_radio)
+            .setContentTitle(if (emergency) "EMERGENCY: $title" else title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSubText(if (pending > 1) "$pending waiting for approval" else null)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        post(EMS_ID, notification)
+    }
+
+    fun cancelEms() = manager.cancel(EMS_ID)
+
     /** Callers check [allowed] first; the catch covers the permission being revoked in between. */
     @SuppressLint("MissingPermission")
     private fun post(id: Int, notification: Notification) {
@@ -131,6 +155,9 @@ class Notifier(private val context: Context) {
     companion object {
         const val EXTRA_OPEN_CONVERSATION = "com.easyaprs.OPEN_CONVERSATION"
         const val EXTRA_START_RADIO = "com.easyaprs.START_RADIO"
+        const val EXTRA_OPEN_EMS = "com.easyaprs.OPEN_EMS"
+        private const val CHANNEL_EMS = "ems"
+        private const val EMS_ID = 400_000
         private const val CHANNEL_AUTOSTART = "autostart"
         private const val START_PROMPT_ID = 300_000
         private const val CHANNEL_CONTACTS = "contacts"

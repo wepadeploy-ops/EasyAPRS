@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,6 +67,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.easyaprs.AppGraph
+import com.easyaprs.Features
 import com.easyaprs.aprs.AprsEncoder
 import com.easyaprs.ax25.Ax25Address
 import com.easyaprs.data.Ansrvr
@@ -73,24 +75,63 @@ import com.easyaprs.data.Bulletin
 import com.easyaprs.data.ServiceContacts
 import com.easyaprs.data.ChatMessage
 import com.easyaprs.data.ContactStore
+import com.easyaprs.data.EmsState
 import com.easyaprs.data.MsgStatus
 
 @Composable
-fun MessagesScreen(openPeer: String?, onOpenPeer: (String?) -> Unit, onShowOnMap: (String) -> Unit) {
+fun MessagesScreen(
+    openPeer: String?,
+    onOpenPeer: (String?) -> Unit,
+    onShowOnMap: (String) -> Unit,
+    openEms: Boolean = false,
+    onOpenEmsHandled: () -> Unit = {},
+) {
+    var sub by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openEms) {
+        if (openEms && Features.EMERGENCY_MESSAGES) {
+            sub = EMS_TAB
+            onOpenPeer(null)
+            onOpenEmsHandled()
+        }
+    }
     if (openPeer != null) {
         BackHandler { onOpenPeer(null) }
         ConversationScreen(openPeer, onBack = { onOpenPeer(null) })
         return
     }
-    var sub by rememberSaveable { mutableIntStateOf(0) }
+    val requests by AppGraph.ems.requests.collectAsStateWithLifecycle()
+    val emsPending = if (Features.EMERGENCY_MESSAGES) requests.count { it.state == EmsState.PENDING } else 0
+    val tabs = listOf("Messages", "Contacts", "Groups", "Bulletins") + if (Features.EMERGENCY_MESSAGES) listOf("Emergency") else emptyList()
+    if (sub >= tabs.size) sub = 0
     Column(Modifier.fillMaxSize()) {
-        // Scrollable so the four labels stay on one line even with a large system font.
+        // Scrollable so the labels stay on one line even with a large system font.
         ScrollableTabRow(selectedTabIndex = sub, edgePadding = 0.dp) {
-            listOf("Messages", "Contacts", "Groups", "Bulletins").forEachIndexed { i, label ->
+            tabs.forEachIndexed { i, label ->
                 Tab(
                     selected = sub == i,
                     onClick = { sub = i },
-                    text = { Text(label, maxLines = 1, softWrap = false) },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, maxLines = 1, softWrap = false)
+                            if (i == EMS_TAB && emsPending > 0) {
+                                Badge(Modifier.padding(start = 6.dp)) { Text(emsPending.toString()) }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        // The Emergency tab can be scrolled out of view: make waiting requests impossible to miss.
+        if (emsPending > 0 && sub != EMS_TAB) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().clickable { sub = EMS_TAB },
+            ) {
+                Text(
+                    "$emsPending emergency message request${if (emsPending == 1) "" else "s"} waiting for approval  →",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -99,11 +140,14 @@ fun MessagesScreen(openPeer: String?, onOpenPeer: (String?) -> Unit, onShowOnMap
                 0 -> ConversationList(onOpenPeer)
                 1 -> ContactList(onOpenConversation = onOpenPeer, onShowOnMap = onShowOnMap)
                 2 -> GroupList(onOpenConversation = onOpenPeer)
-                else -> BulletinList()
+                3 -> BulletinList()
+                else -> EmsQueue()
             }
         }
     }
 }
+
+private const val EMS_TAB = 4
 
 // ---- conversations ------------------------------------------------------------------------------
 

@@ -26,7 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.easyaprs.AppGraph
+import com.easyaprs.Features
 import com.easyaprs.CrashReporter
+import com.easyaprs.data.EmsState
 
 @Composable
 fun AppRoot(
@@ -35,6 +37,8 @@ fun AppRoot(
     onRestartRadio: () -> Unit = {},
     openConversation: String? = null,
     onOpenConversationHandled: () -> Unit = {},
+    openEms: Boolean = false,
+    onOpenEmsHandled: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openPeer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -51,8 +55,14 @@ fun AppRoot(
         tab = 1
         onOpenConversationHandled()
     }
+    // Tapped an emergency request notification: show the approval queue.
+    LaunchedEffect(openEms) {
+        if (openEms) tab = 1
+    }
     val messages by AppGraph.repository.messages.collectAsStateWithLifecycle()
-    val unread = messages.count { !it.read }
+    val emsRequests by AppGraph.ems.requests.collectAsStateWithLifecycle()
+    val emsWaiting = if (Features.EMERGENCY_MESSAGES) emsRequests.count { it.state == EmsState.PENDING } else 0
+    val unread = messages.count { !it.read } + emsWaiting
 
     Scaffold(
         bottomBar = {
@@ -106,6 +116,8 @@ fun AppRoot(
                         focusStation = station
                         tab = 0
                     },
+                    openEms = openEms,
+                    onOpenEmsHandled = onOpenEmsHandled,
                 )
                 else -> SettingsScreen(onStartRadio = onStartRadio, onRestartRadio = onRestartRadio)
             }

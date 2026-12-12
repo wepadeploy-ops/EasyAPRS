@@ -56,6 +56,20 @@ class ContactStore(private val storage: ContactStorage? = null) {
         storage?.save(_contacts.value)
     }
 
+    /**
+     * The SMS gateway moved from SMSGTE to SMS: replace the old service contact (if the user still has it)
+     * with the new one, keeping the old one's position in the list.
+     */
+    fun migrateSmsGateway() {
+        val old = _contacts.value.firstOrNull { it.callsign == "SMSGTE" && it.isService } ?: return
+        val new = ServiceContacts.defaults.first { it.callsign == ServiceContacts.SMS_GATEWAY }
+        _contacts.update { list ->
+            val withoutNew = list.filter { it.callsign != new.callsign }
+            withoutNew.map { if (it === old) new else it }
+        }
+        storage?.save(_contacts.value)
+    }
+
     companion object {
         /** Exact callsign-SSID match first, then a contact with the same base callsign that matches all SSIDs. */
         fun find(contacts: List<Contact>, call: String): Contact? {

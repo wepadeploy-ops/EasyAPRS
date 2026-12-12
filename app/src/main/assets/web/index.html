@@ -119,6 +119,19 @@
   .bln .head .t { margin-left: auto; }
   .bln .tag { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; color: var(--accent); }
 
+  /* emergency messages */
+  #ems { flex-direction: column; }
+  #emsHint { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .ems { flex-direction: column; gap: 4px; }
+  .ems.urgent { box-shadow: inset 4px 0 var(--err); background: #2a1c1c; }
+  .ems .kind { font-weight: 700; color: var(--accent); }
+  .ems.EMERGENCY .kind { color: var(--err); }
+  .ems .parts { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--muted); }
+  .ems .prog { font-weight: 600; }
+  .ems .prog.DELIVERED { color: var(--rx); } .ems .prog.FAILED, .ems .prog.DECLINED { color: var(--err); }
+  .ems .actions { margin-top: 4px; }
+  button.danger { background: var(--err); border-color: var(--err); color: #300; }
+
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #34494b;
     padding: 10px 16px; border-radius: 8px; box-shadow: 0 4px 14px #0008; z-index: 2000; }
   #toast.err { background: #6b2323; }
@@ -163,6 +176,7 @@
     <button data-view="activity" class="active">Activity</button>
     <button data-view="messages">Messages<span id="unread" class="badge hidden"></span></button>
     <button data-view="bulletins">Bulletins <span id="blnCount" class="muted small"></span></button>
+    <button data-view="ems" id="navEms" class="hidden">Emergency<span id="emsCount" class="badge hidden"></span></button>
   </nav>
   <main>
     <section id="activity" class="view">
@@ -217,6 +231,13 @@
         </form>
         <div class="small muted" id="blnHint"></div>
         <div id="blnList" class="list"></div>
+      </div>
+    </section>
+
+    <section id="ems" class="view hidden">
+      <div class="bln-wrap">
+        <div class="small muted" id="emsHint"></div>
+        <div id="emsList" class="list"></div>
       </div>
     </section>
   </main>
@@ -332,6 +353,50 @@ function render() {
   renderStations(); renderPackets(); renderMap();
   renderConversations(); renderGroups(); renderChat();
   renderBulletins();
+  renderEms();
+}
+
+function renderEms() {
+  // The emergency message feature is hidden in this version: keep its tab out of sight.
+  $("navEms").classList.toggle("hidden", !state.emsFeature);
+  if (!state.emsFeature) { if (view === "ems") showView("activity"); return; }
+  const list = state.ems || [];
+  const pending = list.filter(r => r.state === "PENDING");
+  const badge = $("emsCount");
+  badge.textContent = pending.length; badge.classList.toggle("hidden", !pending.length);
+  $("emsHint").textContent = !state.emsEnabled
+    ? "The public emergency message page is off. Turn it on in the app under Settings → Emergency messages."
+    : `People on this network write messages at ${location.origin}/ems (no code needed). Nothing is transmitted until you approve it. ` +
+      "You are the control operator for this third-party traffic: check each message, and decline business messages.";
+  const key = JSON.stringify(list) + state.me.canTransmit;
+  if (key === renderEms.key) return; renderEms.key = key;
+  const box = $("emsList"); box.replaceChildren();
+  if (!list.length) { box.append(el("div", { class: "empty" }, "No emergency or welfare message requests.")); return; }
+  const ordered = [...pending.sort((a, b) => a.created - b.created), ...list.filter(r => r.state !== "PENDING")];
+  for (const r of ordered) {
+    const isPending = r.state === "PENDING";
+    box.append(el("div", { class: `row ems ${r.kind}${isPending && r.kind === "EMERGENCY" ? " urgent" : ""}` },
+      el("div", { class: "head" },
+        el("span", { class: "kind" }, r.kind === "EMERGENCY" ? "EMERGENCY" : "Welfare"),
+        el("span", { class: "small muted" }, ` · ${r.id} · ${clock(r.created)}`)),
+      el("div", null, el("b", null, r.name), ` to ${r.dest}`),
+      el("div", null, r.text),
+      isPending
+        ? [el("div", { class: "parts" }, r.parts.map(p => el("div", null, p))),
+           el("div", { class: "actions" },
+             el("button", { class: r.kind === "EMERGENCY" ? "danger" : "primary", disabled: state.me.canTransmit ? null : "",
+               onclick: () => {
+                 if (confirm(`Transmit this message from ${r.name} to ${r.dest}?\n\n${r.parts.join("\n")}`))
+                   act("/api/ems", { id: r.id, action: "approve" }, "Approved: queued for sending");
+               } }, "Approve & send"),
+             el("button", { onclick: () => {
+               const reason = prompt(`Decline the message from ${r.name}? Optional reason they will see:`, "");
+               if (reason !== null) act("/api/ems", { id: r.id, action: "decline", reason }, "Declined");
+             } }, "Decline"))]
+        : el("div", { class: "actions" },
+            el("span", { class: `prog ${r.progress}` }, r.progressLabel + (r.reason ? `: ${r.reason}` : "")),
+            el("button", { onclick: () => act("/api/ems", { id: r.id, action: "delete" }) }, "Delete"))));
+  }
 }
 
 function renderBulletins() {
@@ -544,7 +609,7 @@ const QUICK = {
   ANSRVR: [["Join group", "J "], ["Leave group", "U "], ["Help", "HELP"]],
   WXBOT: [["Help", "HELP"]], REPEAT: [["Help", "HELP"]],
   MPAD: [["Weather here", "WX"], ["Help", "HELP"]],
-  "WLNK-1": [["List mail", "L"], ["Read #", "R"]], SMSGTE: [["To number", "@"]],
+  "WLNK-1": [["List mail", "L"], ["Read #", "R"]], SMS: [["To number", "@"]], SMSGTE: [["To number", "@"]],
 };
 let quickKey = "";
 function quick() {
@@ -596,6 +661,7 @@ function showView(v) {
   $("activity").classList.toggle("hidden", v !== "activity");
   $("messages").classList.toggle("hidden", v !== "messages");
   $("bulletins").classList.toggle("hidden", v !== "bulletins");
+  $("ems").classList.toggle("hidden", v !== "ems");
   if (v === "activity" && map) setTimeout(() => map.invalidateSize(), 0);
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));

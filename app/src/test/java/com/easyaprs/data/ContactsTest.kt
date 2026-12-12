@@ -10,6 +10,21 @@ class ContactsTest {
     private val list = listOf(dave, exactOnly)
 
     @Test
+    fun oldSmsGatewayContactIsReplaced() {
+        val oldSms = Contact("SMSGTE", name = "SMS gateway", note = "old", allSsids = false, notifyWhenHeard = false, isService = true)
+        val store = ContactStore(object : ContactStorage {
+            override fun load() = listOf(dave, oldSms, exactOnly)
+            override fun save(contacts: List<Contact>) {}
+        })
+        store.migrateSmsGateway()
+        assertEquals(listOf("KB1ABC-9", "SMS", "W1XYZ-7"), store.contacts.value.map { it.callsign })
+        assertEquals(true, store.contacts.value[1].isService)
+        // Running it again changes nothing.
+        store.migrateSmsGateway()
+        assertEquals(3, store.contacts.value.size)
+    }
+
+    @Test
     fun matchesExactCallsign() {
         assertEquals(dave, ContactStore.find(list, "kb1abc-9"))
         assertEquals(exactOnly, ContactStore.find(list, "W1XYZ-7"))

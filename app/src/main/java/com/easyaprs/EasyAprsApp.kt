@@ -5,6 +5,10 @@ import android.content.Context
 import com.easyaprs.aprs.AprsParser
 import com.easyaprs.data.AprsRepository
 import com.easyaprs.data.ContactStore
+import com.easyaprs.data.EmsRequest
+import com.easyaprs.data.EmsState
+import com.easyaprs.data.EmsStore
+import com.easyaprs.data.JsonEmsStorage
 import com.easyaprs.data.GroupStore
 import com.easyaprs.data.JsonGroupStorage
 import com.easyaprs.data.JsonContactStorage
@@ -65,6 +69,14 @@ object AppGraph {
         private set
     lateinit var web: WebManager
         private set
+    lateinit var ems: EmsStore
+        private set
+
+    /** Approves an emergency message request and queues it for sending; null if it can't be. */
+    fun approveEms(id: String): EmsRequest? {
+        if (!settings.settings.value.canTransmit) return null
+        return ems.approve(id) { part -> radio.sendMessage(part.peer, part.text) }
+    }
 
     /** Called from the crash handler: make sure the radio is not left transmitting. */
     fun emergencyPttOff() {
@@ -94,6 +106,7 @@ object AppGraph {
             contacts.addMissingServices()
             appPrefs.edit().putBoolean("service_contacts_added", true).apply()
         }
+        contacts.migrateSmsGateway()
         groups = GroupStore(JsonGroupStorage(context.getSharedPreferences("groups", Context.MODE_PRIVATE)))
         if (!appPrefs.getBoolean("groups_seeded", false)) {
             groups.addIfMissing(GroupStore.defaults + GroupStore.usedIn(repository.messages.value))
@@ -102,10 +115,18 @@ object AppGraph {
         notifier = Notifier(context)
         radio = RadioController(context, settings, repository, contacts, notifier)
 
-        // The web page server follows its setting (on/off and port).
+        ems = EmsStore(JsonEmsStorage(context.filesDir))
+        // Clear the "new request" notification once nothing is waiting.
+        appScope.launch {
+            ems.requests.map { list -> list.count { it.state == EmsState.PENDING } }.distinctUntilChanged().collect { pending ->
+                if (pending == 0) notifier.cancelEms()
+            }
+        }
+
+        // The web server runs for the operator page and/or the emergency page, on the chosen port.
         web = WebManager(context)
         appScope.launch {
-            settings.settings.map { it.webEnabled to it.webPort }.distinctUntilChanged().collect { (enabled, port) ->
+            settings.settings.map { it.webServerNeeded to it.webPort }.distinctUntilChanged().collect { (enabled, port) ->
                 web.apply(enabled, port)
             }
         }

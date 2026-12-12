@@ -8,6 +8,9 @@ import com.easyaprs.data.Bulletin
 import com.easyaprs.data.ChatMessage
 import com.easyaprs.data.Contact
 import com.easyaprs.data.ContactStore
+import com.easyaprs.data.EmsFormat
+import com.easyaprs.data.EmsRequest
+import com.easyaprs.data.EmsText
 import com.easyaprs.data.PacketEntry
 import com.easyaprs.data.Station
 import com.easyaprs.radio.RadioState
@@ -35,6 +38,8 @@ object WebJson {
             contacts = AppGraph.contacts.contacts.value,
             groups = AppGraph.groups.groups.value,
             nowMs = System.currentTimeMillis(),
+            ems = AppGraph.ems.requests.value,
+            emsEnabled = settings.emsActive,
         )
     }
 
@@ -50,6 +55,8 @@ object WebJson {
         contacts: List<Contact>,
         groups: List<AprsGroup>,
         nowMs: Long,
+        ems: List<EmsRequest> = emptyList(),
+        emsEnabled: Boolean = false,
     ): JSONObject = JSONObject().apply {
         put("now", nowMs)
         put("me", JSONObject().apply {
@@ -121,6 +128,26 @@ object WebJson {
         })
         put("groups", JSONArray().apply {
             groups.forEach { g -> put(JSONObject().put("name", g.name).put("description", g.description).put("joined", g.joined)) }
+        })
+        put("emsFeature", com.easyaprs.Features.EMERGENCY_MESSAGES)
+        put("emsEnabled", emsEnabled)
+        put("ems", JSONArray().apply {
+            ems.sortedByDescending { it.createdMs }.forEach { r ->
+                val progress = EmsFormat.progress(r, messages)
+                put(JSONObject().apply {
+                    put("id", r.id)
+                    put("created", r.createdMs)
+                    put("name", r.name)
+                    put("kind", r.kind.name)
+                    put("dest", EmsText.destination(r.dest, r.address))
+                    put("text", r.text)
+                    put("state", r.state.name)
+                    put("progress", progress.name)
+                    put("progressLabel", EmsText.progress(progress, r.dest))
+                    put("reason", r.reason)
+                    put("parts", JSONArray().apply { EmsFormat.compose(r)?.forEach { p -> put("${p.peer}: ${p.text}") } })
+                })
+            }
         })
     }
 

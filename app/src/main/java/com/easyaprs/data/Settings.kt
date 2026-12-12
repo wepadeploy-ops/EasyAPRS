@@ -1,6 +1,7 @@
 package com.easyaprs.data
 
 import android.content.Context
+import com.easyaprs.Features
 import com.easyaprs.aprs.SmartBeaconParams
 import com.easyaprs.ax25.Ax25Address
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +67,15 @@ data class AppSettings(
     // Web page served from the phone (off by default: it can transmit)
     val webEnabled: Boolean = false,
     val webPort: Int = 8080,
+    // Public emergency/welfare message page (no access code; every request needs the operator's approval)
+    val emsEnabled: Boolean = false,
 ) {
+    /** The emergency page is on: switched on in Settings, and the feature isn't hidden. */
+    val emsActive: Boolean get() = Features.EMERGENCY_MESSAGES && emsEnabled
+
+    /** The phone's web server runs for the operator page, the emergency page, or both. */
+    val webServerNeeded: Boolean get() = webEnabled || emsActive
+
     val stationRetentionMs: Long get() = stationRetentionHours * 3600_000L
 
     val myCall: String get() = if (ssid == 0) callsign.uppercase() else "${callsign.uppercase()}-$ssid"
@@ -156,6 +165,7 @@ class SettingsStore(context: Context) {
             autoStartOnBoot = prefs.getBoolean("auto_start_boot", d.autoStartOnBoot),
             webEnabled = prefs.getBoolean("web_enabled", d.webEnabled),
             webPort = prefs.getInt("web_port", d.webPort),
+            emsEnabled = prefs.getBoolean("ems_enabled", d.emsEnabled),
         )
     }
 
@@ -203,6 +213,7 @@ class SettingsStore(context: Context) {
             .putBoolean("auto_start_boot", s.autoStartOnBoot)
             .putBoolean("web_enabled", s.webEnabled)
             .putInt("web_port", s.webPort)
+            .putBoolean("ems_enabled", s.emsEnabled)
             .apply()
     }
 

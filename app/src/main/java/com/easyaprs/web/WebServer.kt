@@ -2,9 +2,16 @@ package com.easyaprs.web
 
 import android.content.Context
 import com.easyaprs.AppGraph
+import com.easyaprs.Features
 import com.easyaprs.CrashReporter
 import com.easyaprs.ax25.Ax25Address
 import com.easyaprs.data.Ansrvr
+import com.easyaprs.data.EmsDest
+import com.easyaprs.data.EmsFormat
+import com.easyaprs.data.EmsKind
+import com.easyaprs.data.EmsStore
+import com.easyaprs.data.EmsText
+import org.json.JSONArray
 import com.easyaprs.service.RadioService
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,13 +105,27 @@ private class EasyAprsHttpServer(
         // Always read the body first: if a rejected request left it unread on a kept-alive
         // connection, the next request would be parsed from the middle of it.
         val body = if (method == Method.POST) body(session) else JSONObject()
-        if (method == Method.GET && (uri == "/" || uri == "/index.html")) return page()
-        if (!uri.startsWith("/api/")) return text(Response.Status.NOT_FOUND, "Not found")
-
-        // A custom header can only be sent by our own page (other sites would need CORS, which we never allow).
+        val settings = AppGraph.settings.settings.value
+        // A custom header can only be sent by our own pages (other sites would need CORS, which we never allow).
         if (method == Method.POST && session.headers["x-easyaprs"] != "1") {
             return text(Response.Status.FORBIDDEN, "Forbidden")
         }
+
+        // Public emergency message page: no sign-in, but every request waits for the operator.
+        if (uri == "/ems" || uri == "/ems/") {
+            return if (settings.emsActive && method == Method.GET) emsPage() else text(Response.Status.NOT_FOUND, "Not found")
+        }
+        if (uri.startsWith("/ems/api/")) return emsApi(session, uri, method, body)
+
+        if (method == Method.GET && (uri == "/" || uri == "/index.html")) {
+            return when {
+                settings.webEnabled -> page()
+                settings.emsActive -> redirect("/ems")
+                else -> text(Response.Status.NOT_FOUND, "Not found")
+            }
+        }
+        // The operator page and its API exist only while it is switched on.
+        if (!uri.startsWith("/api/") || !settings.webEnabled) return text(Response.Status.NOT_FOUND, "Not found")
         val token = cookie(session, COOKIE)
         if (uri == "/api/login" && method == Method.POST) return login(body)
         if (!auth.isValid(token)) return json(Response.Status.UNAUTHORIZED, JSONObject().put("error", "Sign in first"))
@@ -187,9 +208,105 @@ private class EasyAprsHttpServer(
                 }
                 ok()
             }
+            "/api/ems" -> {
+                if (!Features.EMERGENCY_MESSAGES) return text(Response.Status.NOT_FOUND, "Not found")
+                val id = body.optString("id")
+                when (body.optString("action")) {
+                    "approve" -> {
+                        if (!settings.canTransmit) return bad("Set your callsign in the app first")
+                        AppGraph.approveEms(id) ?: return bad("This request is no longer waiting")
+                    }
+                    "decline" -> AppGraph.ems.decline(id, body.optString("reason")) ?: return bad("This request is no longer waiting")
+                    "delete" -> AppGraph.ems.delete(id)
+                    else -> return bad("Unknown action")
+                }
+                ok()
+            }
             else -> text(Response.Status.NOT_FOUND, "Not found")
         }
     }
+
+    // ---- public emergency message page ----------------------------------------------------------
+
+    private fun emsApi(session: IHTTPSession, uri: String, method: Method, body: JSONObject): Response {
+        val settings = AppGraph.settings.settings.value
+        if (!settings.emsActive) return json(Response.Status.NOT_FOUND, JSONObject().put("error", "disabled"))
+        return when {
+            uri == "/ems/api/info" && method == Method.GET -> json(
+                Response.Status.OK,
+                JSONObject()
+                    .put("operator", settings.myCall)
+                    .put("ready", settings.canTransmit)
+                    .put("maxName", EmsFormat.MAX_NAME)
+                    .put("maxText", EmsFormat.MAX_TEXT),
+            )
+            uri == "/ems/api/submit" && method == Method.POST -> emsSubmit(session, body)
+            uri == "/ems/api/status" && method == Method.POST -> {
+                val ids = body.optJSONArray("ids") ?: JSONArray()
+                val messages = AppGraph.repository.messages.value
+                val out = JSONArray()
+                for (i in 0 until minOf(ids.length(), 20)) {
+                    val r = AppGraph.ems.get(ids.optString(i)) ?: continue
+                    out.put(
+                        JSONObject()
+                            .put("id", r.id)
+                            .put("progress", EmsFormat.progress(r, messages).name)
+                            .put("dest", r.dest.name)
+                            .put("created", r.createdMs)
+                            .put("decided", r.decidedMs)
+                            .put("reason", r.reason),
+                    )
+                }
+                json(Response.Status.OK, JSONObject().put("requests", out).put("now", System.currentTimeMillis()))
+            }
+            else -> text(Response.Status.NOT_FOUND, "Not found")
+        }
+    }
+
+    private fun emsSubmit(session: IHTTPSession, body: JSONObject): Response {
+        if (!AppGraph.settings.settings.value.canTransmit) {
+            return json(Response.Status.SERVICE_UNAVAILABLE, JSONObject().put("error", "unavailable"))
+        }
+        val kind = EmsKind.entries.firstOrNull { it.name == body.optString("kind") } ?: EmsKind.WELFARE
+        val dest = EmsDest.entries.firstOrNull { it.name == body.optString("dest") }
+            ?: return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "address"))
+        val client = session.remoteIpAddress ?: "unknown"
+        return when (val r = AppGraph.ems.submit(client, body.optString("name"), kind, dest, body.optString("address"), body.optString("text"))) {
+            is EmsStore.SubmitResult.Ok -> {
+                val q = r.request
+                AppGraph.notifier.emsRequest(
+                    emergency = q.kind == EmsKind.EMERGENCY,
+                    title = "Message request from ${q.name}",
+                    text = "To ${EmsText.destination(q.dest, q.address)}: ${q.text}",
+                    pending = AppGraph.ems.pendingCount,
+                )
+                json(Response.Status.OK, JSONObject().put("ok", true).put("id", q.id))
+            }
+            is EmsStore.SubmitResult.Error -> json(
+                if (r.code == "rate" || r.code == "full") Response.Status.TOO_MANY_REQUESTS else Response.Status.BAD_REQUEST,
+                JSONObject().put("error", r.code),
+            )
+        }
+    }
+
+    private fun emsPage(): Response {
+        val html = context.assets.open("web/ems.html").use { it.readBytes().toString(Charsets.UTF_8) }
+        return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html).also {
+            secure(it)
+            it.addHeader(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; " +
+                    "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+            )
+        }
+    }
+
+    private fun redirect(to: String): Response =
+        // 303, not 301: browsers must not remember it, the operator page may be turned on later.
+        newFixedLengthResponse(Response.Status.REDIRECT_SEE_OTHER, "text/plain; charset=utf-8", "").also {
+            secure(it)
+            it.addHeader("Location", to)
+        }
 
     private fun login(body: JSONObject): Response = when (val r = auth.login(body.optString("code"))) {
         is WebAuth.LoginResult.Ok -> json(Response.Status.OK, JSONObject().put("ok", true)).also {
