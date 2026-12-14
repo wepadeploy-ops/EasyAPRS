@@ -94,10 +94,10 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"   # or you
 
 ## Status and known limits
 
-- The sound-card path has been used on a phone with a CM108 interface and a radio. The KISS modes
-  are tested with unit tests only so far.
-- Bluetooth LE KISS has not been tried with a real TNC yet. Devices with their own (non-KISS) Bluetooth LE
-  protocol don't work.
+- The sound-card path has been used on a phone with a CM108 interface and a radio. KISS over
+  USB, classic Bluetooth and TCP/IP is tested with unit tests only so far.
+- Bluetooth LE KISS has connected and transmitted with one ESP32-based TNC; receiving is
+  not confirmed yet. Devices with their own (non-KISS) Bluetooth LE protocol don't work.
 - USB KISS expects the TNC to be in KISS mode already: the app sends no commands to switch it. Don't
   use it with sound-card interfaces that have a serial port (such as the Digirig), because opening
   the port can key the radio.

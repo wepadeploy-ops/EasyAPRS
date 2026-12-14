@@ -82,6 +82,9 @@ data class RadioState(
     /** For a KISS TNC link: its name and connection state (null for the sound card). */
     val kissStatus: String? = null,
     val kissConnected: Boolean = false,
+    /** Received from the TNC since it connected; tells a silent TNC from data that can't be read. */
+    val kissRxBytes: Long = 0,
+    val kissRxFrames: Long = 0,
     val rxLevel: Float = 0f,
     val dcd: Boolean = false,
     val transmitting: Boolean = false,
@@ -260,6 +263,7 @@ class RadioController(
                 handleFrame(frame)
             },
             onStatus = { connected, text -> _state.update { it.copy(kissStatus = text, kissConnected = connected) } },
+            onReceived = { bytes, frames -> _state.update { it.copy(kissRxBytes = bytes, kissRxFrames = frames) } },
         )
         kiss = tnc
         tnc.start()

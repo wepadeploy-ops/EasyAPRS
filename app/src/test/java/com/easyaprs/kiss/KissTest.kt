@@ -56,4 +56,31 @@ class KissTest {
             tnc.stop()
         }
     }
+
+    /** Bytes that make no frame still count, so a TNC that sends something unreadable can be told from a silent one. */
+    @Test
+    fun countsWhatTheTncSends() {
+        val stream = ReceivedBytes().apply {
+            add(Kiss.encode(ByteArray(20)))
+            add(bytes(0x41, 0x42))
+        }
+        val done = Semaphore(0)
+        var last = 0L to 0L
+        val conn = object : KissConnection {
+            override val input = stream
+            override val output = java.io.ByteArrayOutputStream()
+            override fun close() = stream.end()
+        }
+        val tnc = KissTnc("test", { conn }, {}, { _, _ -> }) { b, f ->
+            last = b to f
+            if (b == 25L) done.release()
+        }
+        tnc.start()
+        try {
+            assertTrue(done.tryAcquire(2, TimeUnit.SECONDS))
+            assertEquals(25L to 1L, last)
+        } finally {
+            tnc.stop()
+        }
+    }
 }

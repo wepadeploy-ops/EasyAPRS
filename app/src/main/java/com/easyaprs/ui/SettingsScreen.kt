@@ -482,6 +482,13 @@ private fun KissStatus(radio: RadioState) {
         style = MaterialTheme.typography.bodyMedium,
         color = if (radio.kissConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
     )
+    if (radio.kissConnected) {
+        Text(
+            "Received from the TNC: ${radio.kissRxFrames} packets (${radio.kissRxBytes} bytes)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** A Bluetooth device as shown in the lists; [le] when it is reached over Bluetooth LE. */

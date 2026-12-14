@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.util.Log
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -80,6 +81,8 @@ class KissTnc(
     private val connector: () -> KissConnection,
     private val onFrame: (ByteArray) -> Unit,
     private val onStatus: (connected: Boolean, text: String) -> Unit,
+    /** Totals since the link was connected: bytes from the TNC, and the data frames found in them. */
+    private val onReceived: (bytes: Long, frames: Long) -> Unit = { _, _ -> },
 ) {
     @Volatile private var running = false
     @Volatile private var connection: KissConnection? = null
@@ -142,12 +145,21 @@ class KissTnc(
                 connection = c
                 onStatus(true, "$name · connected")
                 pauseMs = 2000L
-                val decoder = Kiss.Decoder { _, frame -> onFrame(frame) }
+                var bytes = 0L
+                var frames = 0L
+                onReceived(bytes, frames)
+                val decoder = Kiss.Decoder { _, frame ->
+                    frames++
+                    onFrame(frame)
+                }
                 val buf = ByteArray(1024)
                 while (running) {
                     val n = c.input.read(buf)
                     if (n < 0) break
+                    Log.d("EasyAPRS", "KISS in: " + buf.take(n).joinToString(" ") { "%02x".format(it) })
+                    bytes += n
                     decoder.feed(buf, n)
+                    onReceived(bytes, frames)
                 }
                 if (running) onStatus(false, "$name · connection closed, reconnecting")
             } catch (e: Exception) {
