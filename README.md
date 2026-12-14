@@ -5,7 +5,8 @@ An Android APRS client. It connects to your radio in one of four ways:
 - **USB sound card (CM108)**: the phone does the 1200-baud AFSK modem itself, and PTT goes through
   the CM108's GPIO pin. No hardware TNC is needed.
 - **Bluetooth KISS TNC**: a Mobilinkd TNC, or a radio with a built-in KISS TNC (for example BTECH
-  UV-Pro / VR-N76), over Bluetooth Serial Port Profile.
+  UV-Pro / VR-N76), over classic Bluetooth
+  (Serial Port Profile), or any TNC that follows the [Bluetooth LE KISS standard](https://github.com/hessu/aprs-specs/blob/master/BLE-KISS-API.md).
 - **USB KISS TNC**: a TNC or radio with a KISS TNC on USB, or a serial TNC on a USB adapter (CDC-ACM,
   FTDI, CP210x, CH34x or Prolific).
 - **KISS over TCP/IP**: Direwolf (KISS port 8001 by default), a network TNC, or a radio that offers
@@ -86,8 +87,8 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"   # or you
    the radio volume so the level bar peaks around 50–70 % on packets, and never in the red. Use
    **Test TX** to check that PTT keys the radio, and adjust the TX audio level for about 3.5 kHz
    deviation.
-4. **Bluetooth KISS**: pair the TNC or radio in Android's Bluetooth settings first, then pick it from
-   the list. **USB KISS**: turn on KISS mode on the TNC or radio, plug it in, choose its baud rate and
+4. **Bluetooth KISS**: pair a classic Bluetooth TNC or radio in Android's Bluetooth settings first, then pick
+   it from the list. For a Bluetooth LE TNC, tap **Scan for Bluetooth LE** instead; pairing is usually not needed. **USB KISS**: turn on KISS mode on the TNC or radio, plug it in, choose its baud rate and
    accept the USB permission prompt. **KISS over TCP/IP**: enter the host and port. With KISS, the TNC keys the radio and
    sets audio levels itself.
 
@@ -95,7 +96,8 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"   # or you
 
 - The sound-card path has been used on a phone with a CM108 interface and a radio. The KISS modes
   are tested with unit tests only so far.
-- Bluetooth LE KISS is not supported yet.
+- Bluetooth LE KISS has not been tried with a real TNC yet. Devices with their own (non-KISS) Bluetooth LE
+  protocol don't work.
 - USB KISS expects the TNC to be in KISS mode already: the app sends no commands to switch it. Don't
   use it with sound-card interfaces that have a serial port (such as the Digirig), because opening
   the port can key the radio.

@@ -43,6 +43,8 @@ data class AppSettings(
     val radioLink: RadioLink = RadioLink.SOUND_CARD,
     val kissBtAddress: String = "",
     val kissBtName: String = "",
+    /** The chosen device is a Bluetooth LE TNC, not a classic (serial port) one. */
+    val kissBtLe: Boolean = false,
     val kissHost: String = "",
     val kissPort: Int = 8001,
     /** The USB serial port to use; empty means the only one plugged in. */
@@ -146,6 +148,7 @@ class SettingsStore(context: Context) {
             radioLink = enumOr(prefs.getString("radio_link", null), d.radioLink),
             kissBtAddress = prefs.getString("kiss_bt_address", d.kissBtAddress)!!,
             kissBtName = prefs.getString("kiss_bt_name", d.kissBtName)!!,
+            kissBtLe = prefs.getBoolean("kiss_bt_le", d.kissBtLe),
             kissHost = prefs.getString("kiss_host", d.kissHost)!!,
             kissPort = prefs.getInt("kiss_port", d.kissPort),
             kissUsbId = prefs.getString("kiss_usb_id", d.kissUsbId)!!,
@@ -194,6 +197,7 @@ class SettingsStore(context: Context) {
             .putString("radio_link", s.radioLink.name)
             .putString("kiss_bt_address", s.kissBtAddress)
             .putString("kiss_bt_name", s.kissBtName)
+            .putBoolean("kiss_bt_le", s.kissBtLe)
             .putString("kiss_host", s.kissHost)
             .putInt("kiss_port", s.kissPort)
             .putString("kiss_usb_id", s.kissUsbId)

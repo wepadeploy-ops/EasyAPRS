@@ -43,6 +43,7 @@ import com.easyaprs.data.Direction
 import com.easyaprs.data.MsgStatus
 import com.easyaprs.data.PttMode
 import com.easyaprs.data.RadioLink
+import com.easyaprs.kiss.BleKiss
 import com.easyaprs.kiss.KissConnections
 import com.easyaprs.kiss.KissTnc
 import com.easyaprs.data.SettingsStore
@@ -243,7 +244,12 @@ class RadioController(
                     notify("Allow Nearby devices (Bluetooth) in Settings to use the TNC")
                     return
                 }
-                "Bluetooth TNC ${s.kissBtName.ifBlank { s.kissBtAddress }}" to { KissConnections.bluetooth(context, s.kissBtAddress) }
+                val tncName = s.kissBtName.ifBlank { s.kissBtAddress }
+                if (s.kissBtLe) {
+                    "Bluetooth LE TNC $tncName" to { BleKiss.connect(context, s.kissBtAddress) }
+                } else {
+                    "Bluetooth TNC $tncName" to { KissConnections.bluetooth(context, s.kissBtAddress) }
+                }
             }
         }
         val tnc = KissTnc(

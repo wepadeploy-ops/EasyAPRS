@@ -2,6 +2,7 @@ package com.easyaprs.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import com.easyaprs.BuildConfig
 import com.easyaprs.data.RadioLink
+import com.easyaprs.kiss.BleKiss
 import com.easyaprs.radio.RadioState
 import com.easyaprs.usb.UsbSerialTnc
 import android.hardware.usb.UsbManager
@@ -56,9 +58,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +79,7 @@ import com.easyaprs.data.AppSettings
 import com.easyaprs.data.BeaconMode
 import com.easyaprs.data.EmsState
 import com.easyaprs.data.PttMode
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -479,13 +484,13 @@ private fun KissStatus(radio: RadioState) {
     )
 }
 
-/** A paired Bluetooth device as shown in the list. */
-private data class PairedDevice(val name: String, val address: String)
+/** A Bluetooth device as shown in the lists; [le] when it is reached over Bluetooth LE. */
+private data class BtDevice(val name: String, val address: String, val le: Boolean)
 
 @SuppressLint("MissingPermission")
-private fun pairedDevices(context: Context): List<PairedDevice> = try {
+private fun pairedDevices(context: Context): List<BtDevice> = try {
     context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
-        .map { PairedDevice(it.name ?: it.address, it.address) }
+        .map { BtDevice(it.name ?: it.address, it.address, le = it.type == BluetoothDevice.DEVICE_TYPE_LE) }
         .sortedBy { it.name.lowercase() }
 } catch (_: SecurityException) {
     emptyList()
@@ -507,6 +512,12 @@ private fun BluetoothTncSettings(
         hasPermission = ok
         refresh++
     }
+    fun choose(d: BtDevice) {
+        if (d.address != s.kissBtAddress || d.le != s.kissBtLe) {
+            update { it.copy(kissBtAddress = d.address, kissBtName = d.name, kissBtLe = d.le) }
+            onRestartRadio()
+        }
+    }
     KissStatus(radio)
     if (!hasPermission) {
         Hint("EasyAPRS needs the Nearby devices permission to talk to a Bluetooth TNC.")
@@ -516,40 +527,117 @@ private fun BluetoothTncSettings(
     val devices = remember(refresh) { pairedDevices(context) }
     Text("Paired devices", style = MaterialTheme.typography.labelLarge)
     if (devices.isEmpty()) {
-        Hint("No paired devices. Pair the TNC or radio first in Android's Bluetooth settings, then come back.")
+        Hint("No paired devices. For a classic Bluetooth TNC, pair it first in Android's Bluetooth settings, then come back.")
     }
-    devices.forEach { d ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .selectable(
-                    selected = d.address == s.kissBtAddress,
-                    onClick = {
-                        if (d.address != s.kissBtAddress) {
-                            update { it.copy(kissBtAddress = d.address, kissBtName = d.name) }
-                            onRestartRadio()
-                        }
-                    },
-                    role = Role.RadioButton,
-                )
-                .padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = d.address == s.kissBtAddress, onClick = null)
-            Column(Modifier.padding(start = 8.dp)) {
-                Text(d.name)
-                Text(d.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+    devices.forEach { d -> BtDeviceRow(d, s, if (d.le) "Bluetooth LE" else null) { choose(d) } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { refresh++ }) { Text("Refresh list") }
         if (radio.running) OutlinedButton(onClick = onRestartRadio) { Text("Reconnect") }
     }
+    BleDevices(s, devices) { choose(it) }
     Hint(
-        "For TNCs and radios with a built-in KISS TNC over Bluetooth (Serial Port Profile), such as Mobilinkd or " +
-            "BTECH UV-Pro / VR-N76. Turn on KISS mode on the radio. The TNC keys the radio and sets audio levels itself.",
+        "For TNCs and radios with a built-in KISS TNC: classic Bluetooth (Serial Port Profile), such as Mobilinkd or " +
+            "BTECH UV-Pro / VR-N76, or the Bluetooth LE KISS standard. Turn on KISS mode on the radio. The TNC keys the " +
+            "radio and sets audio levels itself.",
     )
+}
+
+/** Finds Bluetooth LE TNCs: these usually don't need pairing, so Android's paired list doesn't have them. */
+@Composable
+private fun BleDevices(s: AppSettings, paired: List<BtDevice>, onChoose: (BtDevice) -> Unit) {
+    val context = LocalContext.current
+    var scanning by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val found = remember { mutableStateMapOf<String, BleKiss.Found>() }
+    fun start() {
+        found.clear()
+        error = null
+        scanning = true
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else error = "EasyAPRS can't look for devices without this permission. You can allow it in Android's app settings."
+    }
+    if (scanning) {
+        DisposableEffect(Unit) {
+            val stop = BleKiss.scan(
+                context,
+                onFound = { f ->
+                    // The name and the service can arrive in different packets: keep what is already known.
+                    val old = found[f.address]
+                    found[f.address] = f.copy(name = f.name ?: old?.name, isTnc = f.isTnc || old?.isTnc == true)
+                },
+                onError = {
+                    error = it
+                    scanning = false
+                },
+            )
+            onDispose { stop() }
+        }
+        LaunchedEffect(Unit) {
+            delay(BLE_SCAN_MS)
+            scanned = true
+            scanning = false
+        }
+    }
+
+    Text("Bluetooth LE devices nearby", style = MaterialTheme.typography.labelLarge)
+    // TNCs first; the rest by name, for devices that don't announce the KISS service.
+    val nearby = found.values
+        .filter { it.isTnc || it.name != null }
+        .sortedWith(compareByDescending<BleKiss.Found> { it.isTnc }.thenBy { it.name?.lowercase() ?: "" }.thenBy { it.address })
+    val chosen = BtDevice(s.kissBtName, s.kissBtAddress, le = true)
+    if (s.kissBtLe && s.kissBtAddress.isNotEmpty() && paired.none { it.le && it.address == s.kissBtAddress } &&
+        nearby.none { it.address == s.kissBtAddress }
+    ) {
+        BtDeviceRow(chosen, s, "Bluetooth LE") {}
+    }
+    nearby.forEach { f ->
+        BtDeviceRow(BtDevice(f.name ?: f.address, f.address, le = true), s, if (f.isTnc) "KISS TNC" else null) {
+            onChoose(BtDevice(f.name ?: f.address, f.address, le = true))
+        }
+    }
+    error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    if (scanned && !scanning && error == null && nearby.none { it.isTnc }) {
+        Hint(
+            "No KISS TNC found. Check that it is on, that KISS over Bluetooth LE is turned on, and that no other phone or app " +
+                "is connected to it." + if (nearby.isNotEmpty()) " If yours is in the list without the KISS TNC mark, you can still try it." else "",
+        )
+    }
+    OutlinedButton(
+        onClick = {
+            when {
+                scanning -> scanning = false
+                BleKiss.canScan(context) -> start()
+                else -> launcher.launch(BleKiss.scanPermission)
+            }
+        },
+    ) { Text(if (scanning) "Scanning… tap to stop" else "Scan for Bluetooth LE") }
+    if (Build.VERSION.SDK_INT < 31) Hint("On this Android version, scanning also needs Location to be turned on.")
+}
+
+private const val BLE_SCAN_MS = 15_000L
+
+@Composable
+private fun BtDeviceRow(d: BtDevice, s: AppSettings, kind: String?, onClick: () -> Unit) {
+    val selected = d.address == s.kissBtAddress && d.le == s.kissBtLe
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(d.name.ifBlank { d.address })
+            Text(
+                listOfNotNull(kind, d.address).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
